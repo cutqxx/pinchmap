@@ -18,6 +18,7 @@ A Pinchmap map is an ordinary `.md` note: a nested list plus a small hidden JSON
 - **Markdown is the source of truth.** Every node is a list item with a stable `^id`. Text before and after the list, other lists and extra frontmatter fields are left untouched.
 - **Touch and mouse are equal citizens.** Pan with one finger or the mouse wheel, pinch or Ctrl+wheel to zoom, long-press or right-click for menus, Apple Pencil works like a finger.
 - **Fast editing.** Double-tap or double-click to edit text; `Tab` adds a child, `Enter` a sibling (outside text input; inside it `Tab` commits and adds a child, Ctrl/Cmd + `Enter` commits and adds a sibling, `Enter` is a new line), `F2` edits, arrows navigate. On iPhone and iPad a **Done** button sits above the keyboard and the canvas scrolls the edited node into view.
+- **Rendered node text.** Nodes show their Markdown the way Obsidian's reading view does: bold, italics, code, tags and links. Editing shows the raw Markdown again. A tap on a link inside a node selects the node; it does not open the link.
 - **Automatic layout with manual overrides.** Branches grow to the right (or left), multiple roots stack vertically. Drag any node to place it by hand, drop it onto another node to change its parent, or reset it back to auto-layout.
 - **Collapse, colour, copy.** Fold branches with a descendant counter, colour nodes with the six Obsidian Canvas colours, copy a branch as a nested list, paste lists or plain lines from anywhere, duplicate branches.
 - **Multi-select.** Draw a selection rectangle (mouse drag, or long-press then drag on touch), Shift/Cmd-click to add or remove nodes, drag the whole group at once.
@@ -134,6 +135,7 @@ Phase 1 (this release) covers the core editor. Next phases, in order: rich nodes
 Карта — это вложенный список с `^id` у каждого пункта и скрытый JSON-блок с раскладкой. Откройте файл как Markdown — это всё ещё читаемый список. Текст вне карты и лишние поля frontmatter не меняются.
 
 **Что умеет:**
+- оформленный текст нод, как в режиме чтения Obsidian: жирный, курсив, код, теги и ссылки; при вводе — исходный Markdown, тап по ссылке в ноде выделяет ноду;
 - автораскладка, несколько root, ручные сдвиги и перенос ноды к другому родителю перетаскиванием;
 - сворачивание веток со счётчиком, шесть цветов Obsidian Canvas;
 - копирование ветки как вложенного списка, вставка списков и строк, дублирование;

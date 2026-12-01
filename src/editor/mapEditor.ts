@@ -14,7 +14,7 @@ import { computeLayout } from "../layout";
 import type { LayoutResult, Size } from "../layout";
 import type { MindMap, NodeId } from "../model";
 import { MapRenderer } from "../render";
-import type { AddButtonLabels, RenderUi } from "../render";
+import type { AddButtonLabels, RenderNodeContent, RenderUi } from "../render";
 import { CameraController, isCameraIntent } from "./cameraController";
 import { EmptySpaceMenu } from "./emptySpaceMenu";
 import type { MenuHandle, MenuItem } from "./emptySpaceMenu";
@@ -56,6 +56,7 @@ export interface MapEditorOptions {
   readonly nodeMenuLabels?: NodeMenuLabels;
   readonly longPressSeconds?: number;
   readonly clipboard?: BranchClipboard;
+  readonly renderNodeContent?: RenderNodeContent;
 }
 
 const MILLISECONDS_PER_SECOND = 1000;
@@ -96,13 +97,18 @@ export class MapEditor {
     nodeMenuLabels,
     longPressSeconds,
     clipboard,
+    renderNodeContent,
   }: MapEditorOptions) {
     const view = container.ownerDocument.defaultView;
     this.host = host;
     this.recognizer = new GestureRecognizer(DEFAULT_GESTURE_CONFIG, (intent) => this.handleIntent(intent));
     if (longPressSeconds !== undefined) this.setLongPressSeconds(longPressSeconds);
     this.requestFrame = requestFrame ?? ((callback) => void view?.requestAnimationFrame(callback));
-    this.renderer = new MapRenderer(container, { labels });
+    this.renderer = new MapRenderer(container, {
+      labels,
+      renderNodeContent,
+      onContentChanged: () => this.scheduleFrame(),
+    });
     this.camera = new CameraController(this.renderer, this.requestFrame);
     this.viewShortcuts = new ViewShortcuts({
       camera: this.camera,

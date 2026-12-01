@@ -62,6 +62,27 @@
   overflow-wrap: break-word;
 }
 
+.pinchmap-node-text {
+  display: block;
+}
+
+.pinchmap-node-content {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.pinchmap-node-content > :first-child {
+  margin-top: 0;
+}
+
+.pinchmap-node-content > :last-child {
+  margin-bottom: 0;
+}
+
+.pinchmap-node-content p {
+  margin-block: 0;
+}
+
 .pinchmap-node.is-editing .pinchmap-node-text {
   visibility: hidden;
 }

@@ -5,6 +5,8 @@ import type { Camera } from "../viewport";
 import { DEFAULT_COLLAPSE_TOGGLE_LABELS, syncCollapseToggle } from "./collapseToggle";
 import type { CollapseToggleLabels } from "./collapseToggle";
 import { edgePath } from "./edgePath";
+import { NodeContentView } from "./nodeContentView";
+import type { RenderNodeContent } from "./nodeContentView";
 
 export interface RenderUi {
   readonly editing: { readonly nodeId: NodeId; readonly draftText: string } | null;
@@ -21,6 +23,8 @@ export interface AddButtonLabels {
 
 export interface MapRendererOptions {
   readonly labels?: AddButtonLabels;
+  readonly renderNodeContent?: RenderNodeContent;
+  readonly onContentChanged?: () => void;
 }
 
 const DEFAULT_LABELS: AddButtonLabels = { addChild: "Add child", addSibling: "Add sibling" };
@@ -28,12 +32,20 @@ const DEFAULT_LABELS: AddButtonLabels = { addChild: "Add child", addSibling: "Ad
 const ADD_BUTTON_CLASS = "pinchmap-add-button";
 const ADD_BUTTON_KINDS = ["add-child", "add-sibling"] as const;
 
+const NODE_TEXT_CLASS = "pinchmap-node-text";
+
 const COLOR_ATTRIBUTE = "data-pinchmap-color";
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 
 function withTrailingLineVisible(text: string): string {
   return text.endsWith("\n") ? `${text}\n` : text;
+}
+
+/** Obsidian navigates on clicks on rendered links; inside a node a click must only act as a tap. */
+function keepClickInsideNode(event: Event): void {
+  event.preventDefault();
+  event.stopPropagation();
 }
 
 export class MapRenderer {
@@ -48,9 +60,20 @@ export class MapRenderer {
 
   private readonly labels: AddButtonLabels;
   private readonly toggleLabels: CollapseToggleLabels;
+  private readonly contentView: NodeContentView;
 
-  constructor(container: HTMLElement, { labels = DEFAULT_LABELS }: MapRendererOptions = {}) {
+  constructor(
+    container: HTMLElement,
+    { labels = DEFAULT_LABELS, renderNodeContent, onContentChanged }: MapRendererOptions = {},
+  ) {
     this.labels = labels;
+    this.contentView = new NodeContentView({
+      render: renderNodeContent,
+      onSettled: (id) => {
+        this.dirtyIds.add(id);
+        onContentChanged?.();
+      },
+    });
     this.toggleLabels = {
       collapse: labels.collapse ?? DEFAULT_COLLAPSE_TOGGLE_LABELS.collapse,
       expand: labels.expand ?? DEFAULT_COLLAPSE_TOGGLE_LABELS.expand,
@@ -146,20 +169,14 @@ export class MapRenderer {
       this.edgeElements.delete(id);
       this.sizes.delete(id);
       this.dirtyIds.delete(id);
+      this.contentView.forget(id);
     }
   }
 
   private syncNodeElement(node: MapNode, map: MindMap, ui: RenderUi): void {
     const element = this.nodeElements.get(node.id) ?? this.createNodeElement(node.id);
     const isEditing = ui.editing?.nodeId === node.id;
-    const displayedText = isEditing
-      ? withTrailingLineVisible(ui.editing?.draftText ?? node.text)
-      : node.text;
-    const textElement = element.firstElementChild;
-    if (textElement !== null && textElement.textContent !== displayedText) {
-      textElement.textContent = displayedText;
-      this.dirtyIds.add(node.id);
-    }
+    if (this.syncNodeText(element, node, ui)) this.dirtyIds.add(node.id);
     element.classList.toggle("is-editing", isEditing);
     element.classList.toggle("is-root", node.parentId === null);
     const isSelected = ui.selectedIds.has(node.id);
@@ -167,6 +184,13 @@ export class MapRenderer {
     element.classList.toggle("pinchmap-node--drop-target", ui.dropTargetId === node.id);
     this.syncAddButtons(element, node.id, isSelected && !isEditing && ui.selectedIds.size === 1);
     syncCollapseToggle(element, node, map, this.toggleLabels);
+  }
+
+  private syncNodeText(element: HTMLElement, node: MapNode, ui: RenderUi): boolean {
+    const textElement = element.querySelector<HTMLElement>(`.${NODE_TEXT_CLASS}`);
+    if (textElement === null) return false;
+    if (ui.editing?.nodeId !== node.id) return this.contentView.show(textElement, node.id, node.text);
+    return this.contentView.showPlain(textElement, node.id, withTrailingLineVisible(ui.editing.draftText));
   }
 
   private syncColor(id: NodeId, color: NodeColor | undefined): void {
@@ -221,11 +245,20 @@ export class MapRenderer {
     element.className = "pinchmap-node";
     element.setAttribute("data-pinchmap-hit", "node");
     element.setAttribute("data-node-id", id);
-    element.appendChild(doc.createElement("span")).className = "pinchmap-node-text";
+    element.appendChild(this.createTextElement(id));
     this.worldElement.appendChild(element);
     this.nodeElements.set(id, element);
     this.dirtyIds.add(id);
     return element;
+  }
+
+  private createTextElement(id: NodeId): HTMLElement {
+    const textElement = this.canvasElement.ownerDocument.createElement("div");
+    textElement.className = NODE_TEXT_CLASS;
+    textElement.addEventListener("click", keepClickInsideNode);
+    textElement.addEventListener("auxclick", keepClickInsideNode);
+    textElement.addEventListener("load", () => this.contentView.imageSettled(id), true);
+    return textElement;
   }
 
   private ensureEdgeElement(node: MapNode): void {

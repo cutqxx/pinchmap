@@ -11,6 +11,7 @@ import { ExternalChangeGate } from "./externalChangeGate";
 import { registerViewZoomHotkeys } from "./viewZoomHotkeys";
 import { registerViewBranchHotkeys } from "./viewBranchHotkeys";
 import { createBranchClipboard, textClipboardOf } from "./branchClipboard";
+import { createNodeContentRenderer } from "./nodeContentRenderer";
 import { t } from "./i18n";
 
 export const MAP_VIEW_TYPE = "pinchmap-view";
@@ -25,6 +26,11 @@ function setActionEnabled(action: HTMLElement, isEnabled: boolean): void {
 
 export class MapView extends TextFileView {
   private readonly editor: MapEditor;
+  private readonly nodeContent = createNodeContentRenderer({
+    app: this.app,
+    owner: this,
+    sourcePath: () => this.file?.path ?? "",
+  });
   private readonly autosave = createDebouncedSave(
     () => this.saveUnlessReloadDeferred(),
     AUTOSAVE_DELAY_MS,
@@ -67,6 +73,7 @@ export class MapView extends TextFileView {
       },
       longPressSeconds,
       clipboard: createBranchClipboard(textClipboardOf(this.contentEl.ownerDocument.defaultView ?? window)),
+      renderNodeContent: this.nodeContent.render,
       labels: { addChild: t("addChild"), addSibling: t("addSibling"), collapse: t("collapse"), expand: t("expand") },
       host: {
         onMapChanged: () => this.autosave.schedule(),
@@ -213,6 +220,7 @@ export class MapView extends TextFileView {
 
   async onClose(): Promise<void> {
     this.editor.destroy();
+    this.nodeContent.dispose();
     await this.autosave.flush();
   }
 }

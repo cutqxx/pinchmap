@@ -20,7 +20,7 @@ import { EmptySpaceMenu } from "./emptySpaceMenu";
 import type { MenuHandle, MenuItem } from "./emptySpaceMenu";
 import { MarqueeSelection } from "./marqueeSelection";
 import { DEFAULT_NODE_MENU_LABELS, NodeMenu } from "./nodeMenu";
-import type { NodeMenuLabels } from "./nodeMenu";
+import type { AddImageActions, NodeMenuLabels } from "./nodeMenu";
 import { NodeDrag, isNodeDragIntent } from "./nodeDrag";
 import { createLinkBubble } from "./linkBubble";
 import type { LinkBubbleLabels } from "./linkBubble";
@@ -50,6 +50,10 @@ export interface MapHost {
   openLink?(link: NodeLink): void;
   /** Stores an image in the vault and resolves to its link text; without it, pasted images are left to the browser. */
   saveAttachment?(file: AttachmentFile): Promise<string>;
+  /** Lets the user choose an image in the vault; resolves to its link text, or null when nothing was chosen. */
+  pickVaultImage?(): Promise<string | null>;
+  /** Lets the user choose an image file on the device (saved through saveAttachment); null when nothing was chosen. */
+  pickDeviceImage?(): Promise<AttachmentFile | null>;
 }
 
 export interface MapEditorOptions {
@@ -371,12 +375,23 @@ export class MapEditor {
         toggleCollapse: (nodeId) => this.nodeEdits.toggleCollapseOf(nodeId),
         resetNodeLayout: (nodeId) => this.nodeEdits.resetNodeLayoutOf(nodeId),
         deleteNode: (nodeId) => this.deleteNodeAndFocusCanvas(nodeId),
+        addImage: this.addImageActions(),
       },
       getMap: () => this.nodeEdits.getDisplayMap(),
       showMenu: (items, at) => this.host.showMenu(items, at),
       commitPendingEdit: () => this.commitPendingEdit(),
       selectNode: (nodeId) => this.selection.select(nodeId),
     });
+  }
+
+  /** Only the image sources the host can serve; the menu item is left out when there are none. */
+  private addImageActions(): AddImageActions {
+    const canPickFromVault = this.host.pickVaultImage !== undefined;
+    const canPickFromDevice = this.host.pickDeviceImage !== undefined && this.host.saveAttachment !== undefined;
+    return {
+      fromVault: canPickFromVault ? (nodeId) => void this.imageInsertion.insertFromMenu(nodeId, "vault") : undefined,
+      fromDevice: canPickFromDevice ? (nodeId) => void this.imageInsertion.insertFromMenu(nodeId, "device") : undefined,
+    };
   }
 
   private createNodeDrag(): NodeDrag {

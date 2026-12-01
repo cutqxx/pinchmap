@@ -10,7 +10,7 @@ const MAP = buildMindMap([
   { id: "r1", text: "Root", parentId: null },
   { id: "a", text: "A", parentId: "r1" },
 ]);
-const LABELS: NodeMenuLabels = { addChild: "Добавить дочернюю", addSibling: "Добавить соседнюю", color: "Цвет", noColor: "Без цвета", colorNames: { red: "Красный", orange: "Оранжевый", yellow: "Жёлтый", green: "Зелёный", cyan: "Бирюзовый", purple: "Фиолетовый" }, copy: "Копировать", paste: "Вставить", duplicate: "Дублировать", collapse: "Свернуть", expand: "Развернуть", resetLayout: "Сброс", delete: "Удалить" };
+const LABELS: NodeMenuLabels = { addChild: "Добавить дочернюю", addSibling: "Добавить соседнюю", addImage: "Добавить картинку", addImageFromVault: "Из хранилища", addImageFromDevice: "С устройства", color: "Цвет", noColor: "Без цвета", colorNames: { red: "Красный", orange: "Оранжевый", yellow: "Жёлтый", green: "Зелёный", cyan: "Бирюзовый", purple: "Фиолетовый" }, copy: "Копировать", paste: "Вставить", duplicate: "Дублировать", collapse: "Свернуть", expand: "Развернуть", resetLayout: "Сброс", delete: "Удалить" };
 const NODE_A: HitTarget = { kind: "node", nodeId: "a" };
 
 let calls: string[];
@@ -33,6 +33,11 @@ beforeEach(() => {
   };
 });
 
+const IMAGE_ACTIONS = {
+  fromVault: (id: NodeId) => void calls.push(`imageFromVault:${id}`),
+  fromDevice: (id: NodeId) => void calls.push(`imageFromDevice:${id}`),
+};
+
 describe("nodeMenuItems", () => {
   it("returns exactly addChild, addSibling, delete in that order with the injected labels", () => {
     const items = nodeMenuItems(MAP, "a", LABELS, actions);
@@ -41,7 +46,7 @@ describe("nodeMenuItems", () => {
   });
 
   it("uses whatever labels are injected", () => {
-    const items = nodeMenuItems(MAP, "a", { addChild: "x", addSibling: "y", color: "k", noColor: "n", colorNames: { red: "1", orange: "2", yellow: "3", green: "4", cyan: "5", purple: "6" }, copy: "cp", paste: "ps", duplicate: "dp", collapse: "c", expand: "e", resetLayout: "r", delete: "z" }, actions);
+    const items = nodeMenuItems(MAP, "a", { addChild: "x", addSibling: "y", addImage: "i", addImageFromVault: "iv", addImageFromDevice: "id", color: "k", noColor: "n", colorNames: { red: "1", orange: "2", yellow: "3", green: "4", cyan: "5", purple: "6" }, copy: "cp", paste: "ps", duplicate: "dp", collapse: "c", expand: "e", resetLayout: "r", delete: "z" }, actions);
 
     expect(items.map((item) => item.label)).toEqual(["x", "y", "k", "cp", "ps", "dp", "z"]);
   });
@@ -239,6 +244,56 @@ describe("nodeMenuItems colour submenu", () => {
 
     expect(nodeMenuItems(full, "a", LABELS, actions).map((item) => item.label)).toEqual([
       "Добавить дочернюю", "Добавить соседнюю", "Цвет", "Копировать", "Вставить", "Дублировать", "Свернуть", "Сброс", "Удалить",
+    ]);
+  });
+});
+
+describe("nodeMenuItems add-image item", () => {
+  it("puts the add-image item third, right after add sibling, and keeps the rest of the order", () => {
+    const labels = nodeMenuItems(MAP, "a", LABELS, { ...actions, addImage: IMAGE_ACTIONS }).map((item) => item.label);
+
+    expect(labels).toEqual(["Добавить дочернюю", "Добавить соседнюю", "Добавить картинку", "Цвет", "Копировать", "Вставить", "Дублировать", "Удалить"]);
+  });
+
+  it("offers the vault source and then the device source in the submenu", () => {
+    const items = nodeMenuItems(MAP, "a", LABELS, { ...actions, addImage: IMAGE_ACTIONS });
+
+    expect(items[2]?.submenu?.map((item) => item.label)).toEqual(["Из хранилища", "С устройства"]);
+  });
+
+  it("runs the chosen source for the node the menu was built for", () => {
+    const submenu = nodeMenuItems(MAP, "a", LABELS, { ...actions, addImage: IMAGE_ACTIONS })[2]?.submenu ?? [];
+
+    submenu[0]?.onSelect();
+    submenu[1]?.onSelect();
+
+    expect(calls).toEqual(["imageFromVault:a", "imageFromDevice:a"]);
+  });
+
+  it("offers only the sources the host provides", () => {
+    const items = nodeMenuItems(MAP, "a", LABELS, { ...actions, addImage: { fromVault: IMAGE_ACTIONS.fromVault } });
+
+    expect(items[2]?.submenu?.map((item) => item.label)).toEqual(["Из хранилища"]);
+  });
+
+  it.each([
+    ["no image actions", undefined],
+    ["an empty set of image actions", {}],
+  ])("leaves the add-image item out with %s", (_name, addImage) => {
+    const items = nodeMenuItems(MAP, "a", LABELS, { ...actions, addImage });
+
+    expect(items.map((item) => item.label)).not.toContain("Добавить картинку");
+  });
+
+  it("keeps the full order with every optional item present", () => {
+    const full = buildMindMap([
+      { id: "r1", text: "Root", parentId: null },
+      { id: "a", text: "A", parentId: "r1", state: { x: 1, y: 2 } },
+      { id: "a1", text: "A1", parentId: "a" },
+    ]);
+
+    expect(nodeMenuItems(full, "a", LABELS, { ...actions, addImage: IMAGE_ACTIONS }).map((item) => item.label)).toEqual([
+      "Добавить дочернюю", "Добавить соседнюю", "Добавить картинку", "Цвет", "Копировать", "Вставить", "Дублировать", "Свернуть", "Сброс", "Удалить",
     ]);
   });
 });

@@ -1,6 +1,8 @@
 import { Notice, TextFileView } from "obsidian";
 import type { TAbstractFile, TFile, WorkspaceLeaf } from "obsidian";
 import { MapEditor } from "../editor";
+import type { AttachmentFile } from "../editor";
+import { IMAGE_EXTENSIONS, imageExtensionOf } from "../model";
 import type { MindMap, NodeLink } from "../model";
 import { parseMapFile, serializeMapFile } from "../format";
 import type { ParsedMapFile } from "../format";
@@ -14,6 +16,8 @@ import { createBranchClipboard, textClipboardOf } from "./branchClipboard";
 import { createNodeContentRenderer } from "./nodeContentRenderer";
 import { openNodeLink } from "./openNodeLink";
 import { createAttachmentSaver } from "./attachmentSaver";
+import { pickVaultImage } from "./vaultImageModal";
+import { pickDeviceFile } from "./devicePicker";
 import { t } from "./i18n";
 
 export const MAP_VIEW_TYPE = "pinchmap-view";
@@ -71,6 +75,7 @@ export class MapView extends TextFileView {
       resetMapLayoutLabel: t("resetMapLayoutCommand"),
       nodeMenuLabels: {
         addChild: t("addChild"), addSibling: t("addSibling"),
+        addImage: t("addImage"), addImageFromVault: t("addImageFromVault"), addImageFromDevice: t("addImageFromDevice"),
         color: t("color"), noColor: t("noColor"),
         colorNames: {
           red: t("colorRed"), orange: t("colorOrange"), yellow: t("colorYellow"),
@@ -95,6 +100,8 @@ export class MapView extends TextFileView {
         notify: this.notify,
         openLink: (link) => this.openLink(link),
         saveAttachment: this.saveAttachment,
+        pickVaultImage: () => pickVaultImage(this.app, this.file?.path ?? ""),
+        pickDeviceImage: () => this.pickDeviceImage(),
       },
     });
     this.redoAction = this.addHistoryAction("redo-2", t("redo"), () => this.editor.redo());
@@ -164,6 +171,14 @@ export class MapView extends TextFileView {
     this.editor.commitPendingEdit();
     await this.autosave.flush();
     await super.onUnloadFile(file);
+  }
+
+  /** The image file chosen on the device, ready to be saved; null when nothing was chosen or it is not an image. */
+  private async pickDeviceImage(): Promise<AttachmentFile | null> {
+    const file = await pickDeviceFile(this.contentEl.ownerDocument, IMAGE_EXTENSIONS.map((extension) => `.${extension}`).join(",") + ",image/*");
+    const extension = file === null ? null : imageExtensionOf(file);
+    if (file === null || extension === null) return null;
+    return { name: file.name, extension, data: await file.arrayBuffer() };
   }
 
   private openLink(link: NodeLink): void {

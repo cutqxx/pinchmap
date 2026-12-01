@@ -12,6 +12,10 @@ export interface AttachmentFile {
 export interface ImageInsertionHost {
   /** Stores the file without overwriting anything and resolves to the link text for it (an embed, starting with "!"). */
   saveAttachment?(file: AttachmentFile): Promise<string>;
+  /** Lets the user choose an image already in the vault; resolves to its link text (an embed), or null when nothing was chosen. */
+  pickVaultImage?(): Promise<string | null>;
+  /** Lets the user choose an image file on the device; resolves to null when nothing was chosen. */
+  pickDeviceImage?(): Promise<AttachmentFile | null>;
   notify(message: string): void;
 }
 
@@ -48,22 +52,51 @@ export class ImageInsertion {
     this.deps.appendToNodeText(nodeId, text);
   }
 
+  /** Appends the link of an image chosen from the vault, or saved from a file chosen on the device, to the node text. */
+  async insertFromMenu(nodeId: NodeId, source: "vault" | "device"): Promise<void> {
+    const epoch = this.deps.mapEpoch();
+    const link = await this.reportingFailure(() =>
+      source === "vault" ? this.pickVaultLink() : this.saveDeviceImage(nodeId, epoch),
+    );
+    if (link === null || !this.isStillTarget(nodeId, epoch)) return;
+    this.deps.appendToNodeText(nodeId, link);
+  }
+
+  private async pickVaultLink(): Promise<string | null> {
+    return (await this.deps.host.pickVaultImage?.()) ?? null;
+  }
+
+  /** Saves the chosen file only while the target is still there; null when nothing was chosen or the target is gone. */
+  private async saveDeviceImage(nodeId: NodeId, epoch: number): Promise<string | null> {
+    const saveAttachment = this.deps.host.saveAttachment?.bind(this.deps.host);
+    const file = (await this.deps.host.pickDeviceImage?.()) ?? null;
+    if (saveAttachment === undefined || file === null || !this.isStillTarget(nodeId, epoch)) return null;
+    return saveAttachment(file);
+  }
+
   /** Links of the saved images in the given order, or null after the first failure (already reported). */
   private async saveAll(images: readonly PastedImage[]): Promise<string[] | null> {
     const saveAttachment = this.deps.host.saveAttachment?.bind(this.deps.host);
     if (saveAttachment === undefined) return null;
-    const links: string[] = [];
-    try {
+    return this.reportingFailure(async () => {
+      const links: string[] = [];
       for (const image of images) {
         const extension = imageExtensionOf(image);
         if (extension === null) continue;
         links.push(await saveAttachment({ name: null, extension, data: await image.arrayBuffer() }));
       }
+      return links;
+    });
+  }
+
+  /** Runs the work; a failure is shown to the user with its reason and yields null. */
+  private async reportingFailure<T>(work: () => Promise<T>): Promise<T | null> {
+    try {
+      return await work();
     } catch (error) {
       this.deps.host.notify(`${this.deps.labels.saveFailed}: ${reasonOf(error)}`);
       return null;
     }
-    return links;
   }
 
   private isStillTarget(nodeId: NodeId, epoch: number): boolean {

@@ -103,3 +103,10 @@ describe("t attachmentSaveFailed", () => {
     ]);
   });
 });
+
+describe("t add-image labels", () => {
+  it("returns the add-picture menu labels in both languages", () => {
+    expect([t("addImage", "en"), t("addImageFromVault", "en"), t("addImageFromDevice", "en")]).toEqual(["Add picture", "From vault", "From device"]);
+    expect([t("addImage", "ru"), t("addImageFromVault", "ru"), t("addImageFromDevice", "ru")]).toEqual(["Добавить картинку", "Из хранилища", "С устройства"]);
+  });
+});

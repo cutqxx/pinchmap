@@ -28,7 +28,8 @@ vi.mock("obsidian", () => {
       return mocks.save();
     }
   }
-  return { TextFileView, Notice: mocks.notice };
+  class FuzzySuggestModal {}
+  return { TextFileView, FuzzySuggestModal, Notice: mocks.notice };
 });
 
 vi.mock("../editor", () => ({

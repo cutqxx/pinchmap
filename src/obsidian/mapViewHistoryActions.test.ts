@@ -43,7 +43,8 @@ vi.mock("obsidian", () => {
     registerEvent(): void {}
     registerDomEvent(): void {}
   }
-  return { TextFileView, Notice: vi.fn() };
+  class FuzzySuggestModal {}
+  return { TextFileView, FuzzySuggestModal, Notice: vi.fn() };
 });
 
 vi.mock("../editor", () => ({

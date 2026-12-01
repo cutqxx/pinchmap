@@ -4,7 +4,7 @@ import type { Mock } from "vitest";
 import { buildMindMap, getNode } from "../model";
 import type { MindMap } from "../model";
 import { MapEditor } from "./mapEditor";
-import type { MenuItem } from "./mapEditor";
+import type { AttachmentFile, MenuItem } from "./mapEditor";
 
 class FakeResizeObserver {
   observe(): void {}
@@ -12,7 +12,7 @@ class FakeResizeObserver {
 }
 
 const CANVAS_OFFSET = { left: 10, top: 20 };
-const LABELS = { addChild: "Добавить дочернюю", addSibling: "Добавить соседнюю", color: "Цвет", noColor: "Без цвета", colorNames: { red: "Красный", orange: "Оранжевый", yellow: "Жёлтый", green: "Зелёный", cyan: "Бирюзовый", purple: "Фиолетовый" }, copy: "Копировать", paste: "Вставить", duplicate: "Дублировать", collapse: "Свернуть", expand: "Развернуть", resetLayout: "Сброс", delete: "Удалить" };
+const LABELS = { addChild: "Добавить дочернюю", addSibling: "Добавить соседнюю", addImage: "Добавить картинку", addImageFromVault: "Из хранилища", addImageFromDevice: "С устройства", color: "Цвет", noColor: "Без цвета", colorNames: { red: "Красный", orange: "Оранжевый", yellow: "Жёлтый", green: "Зелёный", cyan: "Бирюзовый", purple: "Фиолетовый" }, copy: "Копировать", paste: "Вставить", duplicate: "Дублировать", collapse: "Свернуть", expand: "Развернуть", resetLayout: "Сброс", delete: "Удалить" };
 const SAMPLE = buildMindMap([
   { id: "r1", text: "Root", parentId: null },
   { id: "a", text: "A", parentId: "r1" },
@@ -381,5 +381,254 @@ describe("MapEditor node menu delete focus", () => {
 
     expect(document.activeElement).toBe(canvas());
     otherControl.remove();
+  });
+});
+
+interface Deferred<T> {
+  readonly promise: Promise<T>;
+  resolve(value: T): void;
+  reject(error: unknown): void;
+}
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+}
+
+interface ImageHost extends FakeHost {
+  saveAttachment: Mock<(file: AttachmentFile) => Promise<string>>;
+  pickVaultImage: Mock<() => Promise<string | null>>;
+  pickDeviceImage: Mock<() => Promise<AttachmentFile | null>>;
+}
+
+const DEVICE_FILE: AttachmentFile = { name: "photo.png", extension: "png", data: new ArrayBuffer(4) };
+let pendingPick: Deferred<AttachmentFile | null>;
+let pendingSave: Deferred<string>;
+let imageHost: ImageHost;
+
+function recreateEditorWith(extra: Partial<ImageHost>): void {
+  editor.destroy();
+  imageHost = {
+    onMapChanged: vi.fn(),
+    onTextEditEnded: vi.fn(),
+    showMenu: vi.fn(),
+    notify: vi.fn(),
+    saveAttachment: vi.fn(() => pendingSave.promise),
+    pickVaultImage: vi.fn(() => Promise.resolve("![[Photos/cat.png]]")),
+    pickDeviceImage: vi.fn(() => pendingPick.promise),
+    ...extra,
+  };
+  host = imageHost;
+  editor = new MapEditor({
+    container,
+    host: imageHost,
+    requestFrame: (callback) => pendingFrames.push(callback),
+    nodeMenuLabels: LABELS,
+    addNodeLabel: "Добавить ноду",
+  });
+  canvas().setPointerCapture = vi.fn();
+  canvas().getBoundingClientRect = () => ({ ...CANVAS_OFFSET }) as DOMRect;
+}
+
+function chooseImageSource(label: string, nodeId = "a"): void {
+  rightClickOn(nodeElement(nodeId));
+  const addImage = offeredMenu(host.showMenu.mock.calls.length - 1).items.find((item) => item.label === "Добавить картинку");
+  const source = addImage?.submenu?.find((item) => item.label === label);
+  if (source === undefined) throw new Error(`no image source ${label}`);
+  source.onSelect();
+}
+
+function textOf(nodeId: string): string {
+  return getNode(editor.getMap(), nodeId).text;
+}
+
+describe("MapEditor node menu add-image item", () => {
+  beforeEach(() => {
+    pendingPick = deferred();
+    pendingSave = deferred();
+  });
+
+  it("puts the add-image item third with the vault and device sources when the host offers them", () => {
+    recreateEditorWith({});
+    openMap(SAMPLE);
+
+    rightClickOn(nodeElement("b"));
+
+    const items = offeredMenu().items;
+    expect(items.map((item) => item.label)).toEqual(["Добавить дочернюю", "Добавить соседнюю", "Добавить картинку", "Цвет", "Копировать", "Вставить", "Дублировать", "Удалить"]);
+    expect(items[2]?.submenu?.map((item) => item.label)).toEqual(["Из хранилища", "С устройства"]);
+  });
+
+  it("leaves the add-image item out when the host offers no image pickers", () => {
+    openMap(SAMPLE);
+
+    rightClickOn(nodeElement("b"));
+
+    expect(offeredMenu().items.map((item) => item.label)).toEqual(NODE_LABELS);
+  });
+
+  it("offers the device source only when the host can also save attachments", () => {
+    recreateEditorWith({ saveAttachment: undefined });
+    openMap(SAMPLE);
+
+    rightClickOn(nodeElement("b"));
+
+    expect(offeredMenu().items[2]?.submenu?.map((item) => item.label)).toEqual(["Из хранилища"]);
+  });
+
+  it("appends the vault image link as a new line at the end of the node text without copying the file", async () => {
+    recreateEditorWith({});
+    openMap(SAMPLE);
+
+    chooseImageSource("Из хранилища");
+    await settle();
+
+    expect(textOf("a")).toBe("A\n![[Photos/cat.png]]");
+    expect(imageHost.saveAttachment).not.toHaveBeenCalled();
+    expect(imageHost.onMapChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes back the added link with one undo and never touches the stored file", async () => {
+    recreateEditorWith({});
+    openMap(SAMPLE);
+    chooseImageSource("С устройства");
+    await settle();
+    pendingPick.resolve(DEVICE_FILE);
+    await settle();
+    pendingSave.resolve("![[photo.png]]");
+    await settle();
+    expect(textOf("a")).toBe("A\n![[photo.png]]");
+
+    editor.undo();
+
+    expect(textOf("a")).toBe("A");
+    expect(imageHost.saveAttachment).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves the device file under its own name and appends its link", async () => {
+    recreateEditorWith({});
+    openMap(SAMPLE);
+
+    chooseImageSource("С устройства");
+    pendingPick.resolve(DEVICE_FILE);
+    await settle();
+    pendingSave.resolve("![[photo.png]]");
+    await settle();
+
+    expect(imageHost.saveAttachment).toHaveBeenCalledExactlyOnceWith(DEVICE_FILE);
+    expect(textOf("a")).toBe("A\n![[photo.png]]");
+  });
+
+  it.each(["Из хранилища", "С устройства"])("leaves the map alone when the %s chooser is closed without a choice", async (label) => {
+    recreateEditorWith({ pickVaultImage: vi.fn(() => Promise.resolve(null)) });
+    openMap(SAMPLE);
+
+    chooseImageSource(label);
+    pendingPick.resolve(null);
+    await settle();
+
+    expect(textOf("a")).toBe("A");
+    expect(imageHost.saveAttachment).not.toHaveBeenCalled();
+    expect(imageHost.onMapChanged).not.toHaveBeenCalled();
+    expect(imageHost.notify).not.toHaveBeenCalled();
+  });
+
+  it("saves nothing when the node was deleted while the device chooser was open", async () => {
+    recreateEditorWith({});
+    openMap(SAMPLE);
+    chooseImageSource("С устройства");
+    rightClickOn(nodeElement("a"));
+    choose("Удалить", 1);
+
+    pendingPick.resolve(DEVICE_FILE);
+    await settle();
+
+    expect(imageHost.saveAttachment).not.toHaveBeenCalled();
+    expect(editor.getMap().nodes.has("a")).toBe(false);
+  });
+
+  it("saves nothing when the map was reloaded while the device chooser was open", async () => {
+    recreateEditorWith({});
+    openMap(SAMPLE);
+    chooseImageSource("С устройства");
+    openMap(SAMPLE);
+
+    pendingPick.resolve(DEVICE_FILE);
+    await settle();
+
+    expect(imageHost.saveAttachment).not.toHaveBeenCalled();
+    expect(textOf("a")).toBe("A");
+  });
+
+  it("inserts no link into a map reloaded while the vault chooser was open", async () => {
+    const pick = deferred<string | null>();
+    recreateEditorWith({ pickVaultImage: vi.fn(() => pick.promise) });
+    openMap(SAMPLE);
+    chooseImageSource("Из хранилища");
+    openMap(SAMPLE);
+
+    pick.resolve("![[Photos/cat.png]]");
+    await settle();
+
+    expect(textOf("a")).toBe("A");
+    expect(imageHost.onMapChanged).not.toHaveBeenCalled();
+  });
+
+  it("keeps the saved file and inserts no link when the node was deleted while saving", async () => {
+    recreateEditorWith({});
+    openMap(SAMPLE);
+    chooseImageSource("С устройства");
+    pendingPick.resolve(DEVICE_FILE);
+    await settle();
+    rightClickOn(nodeElement("a"));
+    choose("Удалить", 1);
+
+    pendingSave.resolve("![[photo.png]]");
+    await settle();
+
+    expect(imageHost.saveAttachment).toHaveBeenCalledTimes(1);
+    expect(editor.getMap().nodes.has("a")).toBe(false);
+    expect(imageHost.notify).not.toHaveBeenCalled();
+  });
+
+  it("keeps the saved file and inserts no link when the map was reloaded while saving", async () => {
+    recreateEditorWith({});
+    openMap(SAMPLE);
+    chooseImageSource("С устройства");
+    pendingPick.resolve(DEVICE_FILE);
+    await settle();
+    openMap(SAMPLE);
+    imageHost.onMapChanged.mockClear();
+
+    pendingSave.resolve("![[photo.png]]");
+    await settle();
+
+    expect(imageHost.saveAttachment).toHaveBeenCalledTimes(1);
+    expect(textOf("a")).toBe("A");
+    expect(imageHost.onMapChanged).not.toHaveBeenCalled();
+  });
+
+  it("shows the reason and leaves the map alone when the device file cannot be saved", async () => {
+    recreateEditorWith({});
+    openMap(SAMPLE);
+    chooseImageSource("С устройства");
+    pendingPick.resolve(DEVICE_FILE);
+    await settle();
+
+    pendingSave.reject(new Error("disk full"));
+    await settle();
+
+    expect(imageHost.notify).toHaveBeenCalledExactlyOnceWith("Could not save the image: disk full");
+    expect(textOf("a")).toBe("A");
+    expect(imageHost.onMapChanged).not.toHaveBeenCalled();
   });
 });

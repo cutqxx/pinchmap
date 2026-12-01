@@ -40,7 +40,14 @@ let insertIntoDraft: Mock<(nodeId: NodeId, text: string, at: TextRange) => boole
 let appendToNodeText: Mock<(nodeId: NodeId, line: string) => void>;
 let insertion: ImageInsertion;
 
-function createInsertion(host: { saveAttachment?: (file: AttachmentFile) => Promise<string>; notify: (message: string) => void }): ImageInsertion {
+interface TestHost {
+  saveAttachment?: (file: AttachmentFile) => Promise<string>;
+  pickVaultImage?: () => Promise<string | null>;
+  pickDeviceImage?: () => Promise<AttachmentFile | null>;
+  notify: (message: string) => void;
+}
+
+function createInsertion(host: TestHost): ImageInsertion {
   return new ImageInsertion({
     host,
     mapEpoch: () => epoch,
@@ -220,5 +227,145 @@ describe("ImageInsertion.insertPasted", () => {
     expect(insertIntoDraft).not.toHaveBeenCalled();
     expect(appendToNodeText).not.toHaveBeenCalled();
     expect(notify).not.toHaveBeenCalled();
+  });
+});
+
+describe("ImageInsertion.insertFromMenu", () => {
+  const DEVICE_FILE: AttachmentFile = { name: "photo.png", extension: "png", data: new ArrayBuffer(4) };
+  let pendingVaultPick: Deferred<string | null>;
+  let pendingDevicePick: Deferred<AttachmentFile | null>;
+
+  beforeEach(() => {
+    pendingVaultPick = deferred();
+    pendingDevicePick = deferred();
+    insertion = createInsertion({
+      saveAttachment,
+      pickVaultImage: () => pendingVaultPick.promise,
+      pickDeviceImage: () => pendingDevicePick.promise,
+      notify,
+    });
+  });
+
+  it("appends the vault link at the end of the node text as one edit, without saving a copy", async () => {
+    const done = insertion.insertFromMenu("a", "vault");
+    pendingVaultPick.resolve("![[Photos/cat.png]]");
+    await done;
+
+    expect(appendToNodeText).toHaveBeenCalledExactlyOnceWith("a", "![[Photos/cat.png]]");
+    expect(saveAttachment).not.toHaveBeenCalled();
+    expect(insertIntoDraft).not.toHaveBeenCalled();
+  });
+
+  it("changes nothing when the vault chooser is closed without a choice", async () => {
+    const done = insertion.insertFromMenu("a", "vault");
+    pendingVaultPick.resolve(null);
+    await done;
+
+    expect(appendToNodeText).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("changes nothing when the device chooser is closed without a choice and saves nothing", async () => {
+    const done = insertion.insertFromMenu("a", "device");
+    pendingDevicePick.resolve(null);
+    await done;
+
+    expect(saveAttachment).not.toHaveBeenCalled();
+    expect(appendToNodeText).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("saves the chosen device file under its own name and appends the returned link", async () => {
+    const done = insertion.insertFromMenu("a", "device");
+    pendingDevicePick.resolve(DEVICE_FILE);
+    await resolveSave(0, "![[photo.png]]");
+    await done;
+
+    expect(savedFiles).toEqual([DEVICE_FILE]);
+    expect(appendToNodeText).toHaveBeenCalledExactlyOnceWith("a", "![[photo.png]]");
+  });
+
+  it("saves nothing when the node was deleted while the device chooser was open", async () => {
+    const done = insertion.insertFromMenu("b", "device");
+    map = withoutBranch(MAP, "b");
+    pendingDevicePick.resolve(DEVICE_FILE);
+    await done;
+
+    expect(saveAttachment).not.toHaveBeenCalled();
+    expect(appendToNodeText).not.toHaveBeenCalled();
+  });
+
+  it("saves nothing when the map was reloaded while the device chooser was open", async () => {
+    const done = insertion.insertFromMenu("a", "device");
+    epoch = 2;
+    pendingDevicePick.resolve(DEVICE_FILE);
+    await done;
+
+    expect(saveAttachment).not.toHaveBeenCalled();
+    expect(appendToNodeText).not.toHaveBeenCalled();
+  });
+
+  it("appends nothing when the map was reloaded while the vault chooser was open", async () => {
+    const done = insertion.insertFromMenu("a", "vault");
+    epoch = 2;
+    pendingVaultPick.resolve("![[Photos/cat.png]]");
+    await done;
+
+    expect(appendToNodeText).not.toHaveBeenCalled();
+  });
+
+  it("keeps the saved file and appends nothing when the node was deleted while saving", async () => {
+    const done = insertion.insertFromMenu("b", "device");
+    pendingDevicePick.resolve(DEVICE_FILE);
+    await settle();
+    map = withoutBranch(MAP, "b");
+    await resolveSave(0, "![[photo.png]]");
+    await done;
+
+    expect(saveAttachment).toHaveBeenCalledTimes(1);
+    expect(appendToNodeText).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("keeps the saved file and appends nothing when the map was reloaded while saving", async () => {
+    const done = insertion.insertFromMenu("a", "device");
+    pendingDevicePick.resolve(DEVICE_FILE);
+    await settle();
+    epoch = 2;
+    await resolveSave(0, "![[photo.png]]");
+    await done;
+
+    expect(saveAttachment).toHaveBeenCalledTimes(1);
+    expect(appendToNodeText).not.toHaveBeenCalled();
+  });
+
+  it("shows the reason and leaves the map alone when the device file cannot be saved", async () => {
+    const done = insertion.insertFromMenu("a", "device");
+    pendingDevicePick.resolve(DEVICE_FILE);
+    await settle();
+    pendingSaves[0]?.reject(new Error("disk full"));
+    await done;
+
+    expect(notify).toHaveBeenCalledExactlyOnceWith(`${SAVE_FAILED}: disk full`);
+    expect(appendToNodeText).not.toHaveBeenCalled();
+  });
+
+  it("shows the reason when the chooser itself fails", async () => {
+    insertion = createInsertion({ pickVaultImage: () => Promise.reject(new Error("no vault")), notify });
+
+    await insertion.insertFromMenu("a", "vault");
+
+    expect(notify).toHaveBeenCalledExactlyOnceWith(`${SAVE_FAILED}: no vault`);
+    expect(appendToNodeText).not.toHaveBeenCalled();
+  });
+
+  it("does nothing when the host has no chooser for the source", async () => {
+    insertion = createInsertion({ saveAttachment, notify });
+
+    await insertion.insertFromMenu("a", "vault");
+    await insertion.insertFromMenu("a", "device");
+
+    expect(saveAttachment).not.toHaveBeenCalled();
+    expect(appendToNodeText).not.toHaveBeenCalled();
   });
 });

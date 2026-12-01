@@ -6,6 +6,9 @@ import type { MenuItem } from "./emptySpaceMenu";
 export interface NodeMenuLabels {
   readonly addChild: string;
   readonly addSibling: string;
+  readonly addImage: string;
+  readonly addImageFromVault: string;
+  readonly addImageFromDevice: string;
   readonly color: string;
   readonly noColor: string;
   readonly colorNames: Readonly<Record<NodeColor, string>>;
@@ -21,6 +24,9 @@ export interface NodeMenuLabels {
 export const DEFAULT_NODE_MENU_LABELS: NodeMenuLabels = {
   addChild: "Add child",
   addSibling: "Add sibling",
+  addImage: "Add picture",
+  addImageFromVault: "From vault",
+  addImageFromDevice: "From device",
   color: "Color",
   noColor: "No color",
   colorNames: { red: "Red", orange: "Orange", yellow: "Yellow", green: "Green", cyan: "Cyan", purple: "Purple" },
@@ -33,6 +39,12 @@ export const DEFAULT_NODE_MENU_LABELS: NodeMenuLabels = {
   delete: "Delete",
 };
 
+/** The image sources the host can offer; a missing source is left out of the menu. */
+export interface AddImageActions {
+  fromVault?(nodeId: NodeId): void;
+  fromDevice?(nodeId: NodeId): void;
+}
+
 export interface NodeMenuActions {
   addChildTo(nodeId: NodeId): void;
   addSiblingTo(nodeId: NodeId): void;
@@ -43,6 +55,7 @@ export interface NodeMenuActions {
   toggleCollapse(nodeId: NodeId): void;
   resetNodeLayout(nodeId: NodeId): void;
   deleteNode(nodeId: NodeId): void;
+  addImage?: AddImageActions;
 }
 
 function colorItems(map: MindMap, nodeId: NodeId, labels: NodeMenuLabels, actions: NodeMenuActions): readonly MenuItem[] {
@@ -52,6 +65,14 @@ function colorItems(map: MindMap, nodeId: NodeId, labels: NodeMenuLabels, action
     ...NODE_COLORS.map((color) => ({ label: labels.colorNames[color], isChecked: ownColor === color, onSelect: choose(color) })),
     { label: labels.noColor, isChecked: ownColor === undefined, onSelect: choose(undefined) },
   ];
+}
+
+function addImageItems(nodeId: NodeId, labels: NodeMenuLabels, actions: NodeMenuActions): readonly MenuItem[] {
+  const { fromVault, fromDevice } = actions.addImage ?? {};
+  const submenu: MenuItem[] = [];
+  if (fromVault !== undefined) submenu.push({ label: labels.addImageFromVault, onSelect: () => fromVault(nodeId) });
+  if (fromDevice !== undefined) submenu.push({ label: labels.addImageFromDevice, onSelect: () => fromDevice(nodeId) });
+  return submenu.length === 0 ? [] : [{ label: labels.addImage, onSelect: () => undefined, submenu }];
 }
 
 export function nodeMenuItems(
@@ -66,6 +87,7 @@ export function nodeMenuItems(
   return [
     { label: labels.addChild, onSelect: () => actions.addChildTo(nodeId) },
     { label: labels.addSibling, onSelect: () => actions.addSiblingTo(nodeId) },
+    ...addImageItems(nodeId, labels, actions),
     { label: labels.color, onSelect: () => undefined, submenu: colorItems(map, nodeId, labels, actions) },
     { label: labels.copy, onSelect: () => actions.copyBranch(nodeId) },
     { label: labels.paste, onSelect: () => actions.pasteInto(nodeId) },

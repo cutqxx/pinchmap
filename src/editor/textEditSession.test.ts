@@ -223,6 +223,27 @@ describe("beginTextEdit inserting text at a range", () => {
   });
 });
 
+describe("beginTextEdit appending a line", () => {
+  it("adds the line below the text, keeps the cursor and reports the draft", () => {
+    const session = open("Hello world");
+    input().setSelectionRange(2, 4);
+
+    session.appendLine("![[x.png]]");
+
+    expect(input().value).toBe("Hello world\n![[x.png]]");
+    expect([input().selectionStart, input().selectionEnd]).toEqual([2, 4]);
+    expect(onDraftChanged).toHaveBeenCalledExactlyOnceWith("Hello world\n![[x.png]]");
+  });
+
+  it("makes the line the whole text of an empty draft", () => {
+    const session = open("");
+
+    session.appendLine("![[x.png]]");
+
+    expect(input().value).toBe("![[x.png]]");
+  });
+});
+
 describe("beginTextEdit paste of images", () => {
   function pasteEvent(files: { name: string; type: string }[], text = ""): Event {
     const event = new Event("paste", { bubbles: true, cancelable: true });

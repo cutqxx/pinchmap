@@ -21,11 +21,24 @@ export function asEmbedLink(link: string): string {
   return link.startsWith("!") ? link : `!${link}`;
 }
 
+/** Characters that end or split a wiki link target, or a path segment. */
+const LINK_BREAKING_CHARACTERS = /[#^[\]|\\/]/g;
+
+/**
+ * The own name of a chosen file, made safe for a wiki link, with the extension it is saved as
+ * (a device may hand over a file named just "image").
+ */
+function attachmentName(name: string, extension: string): string {
+  const safeName = name.replace(LINK_BREAKING_CHARACTERS, "-");
+  const hasExtension = safeName.toLowerCase().endsWith(`.${extension.toLowerCase()}`);
+  return hasExtension ? safeName : `${safeName}.${extension}`;
+}
+
 /** Stores an attachment under a free path next to the map and resolves to the embed link for it. */
 export function createAttachmentSaver<F extends SavedFile>(deps: AttachmentSaverDeps<F>): (file: AttachmentFile) => Promise<string> {
   return async (file) => {
     const sourcePath = deps.sourcePath();
-    const filename = file.name ?? pastedImageName(deps.now(), file.extension);
+    const filename = file.name === null ? pastedImageName(deps.now(), file.extension) : attachmentName(file.name, file.extension);
     const path = await deps.getAvailablePath(filename, sourcePath);
     const created = await deps.createBinary(path, file.data);
     return asEmbedLink(deps.linkTextFor(created, sourcePath));

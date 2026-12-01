@@ -28,6 +28,11 @@ function showPlainText(textElement: HTMLElement, text: string, mustReplace: bool
   return true;
 }
 
+/** Rendered links only look like links: the node is the control, so Tab must not stop on them. */
+function takeLinksOutOfTabOrder(content: HTMLElement): void {
+  content.querySelectorAll("a").forEach((anchor) => anchor.setAttribute("tabindex", "-1"));
+}
+
 /** Owns what each node text element shows and drops render results that arrive too late. */
 export class NodeContentView {
   private readonly render: RenderNodeContent | undefined;
@@ -94,6 +99,7 @@ export class NodeContentView {
   private settleSuccess(textElement: HTMLElement, id: NodeId, token: number, content: HTMLElement): void {
     const state = this.currentPending(id, token);
     if (state === null) return;
+    takeLinksOutOfTabOrder(content);
     textElement.replaceChildren(content);
     this.states.set(id, { ...state, mode: "rich" });
     this.onSettled(id);

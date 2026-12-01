@@ -102,6 +102,8 @@ function selectedIds(): string[] {
 interface PointerOptions {
   kind?: PointerKind;
   shiftKey?: boolean;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
   button?: number;
 }
 
@@ -114,6 +116,8 @@ function fire(target: Element, type: string, at: { x: number; y: number }, time:
     isPrimary: true,
     button: options.button ?? 0,
     shiftKey: options.shiftKey ?? false,
+    ctrlKey: options.ctrlKey ?? false,
+    metaKey: options.metaKey ?? false,
     clientX: at.x,
     clientY: at.y,
   });
@@ -372,16 +376,23 @@ describe("link bubble with other gestures", () => {
     expect(isBubbleOpen()).toBe(false);
   });
 
-  it("shows no bubble for Shift-click", () => {
-    tapOn(nodeElement("one"), { kind: "mouse", shiftKey: true });
+  const ADDITIVE_CLICKS: readonly (readonly [string, PointerOptions])[] = [
+    ["Shift", { shiftKey: true }],
+    ["Ctrl", { ctrlKey: true }],
+    ["Cmd", { metaKey: true }],
+  ];
+
+  it.each(ADDITIVE_CLICKS)("shows no bubble for %s-click", (_key, modifier) => {
+    tapOn(nodeElement("one"), { kind: "mouse", ...modifier });
 
     expect(isBubbleOpen()).toBe(false);
   });
 
-  it("closes an open bubble on Shift-click", () => {
+  it.each(ADDITIVE_CLICKS)("closes an open bubble on %s-click", (_key, modifier) => {
     tapOn(nodeElement("one"));
+    expect(isBubbleOpen()).toBe(true);
 
-    tapOn(nodeElement("many"), { kind: "mouse", shiftKey: true });
+    tapOn(nodeElement("many"), { kind: "mouse", ...modifier });
 
     expect(isBubbleOpen()).toBe(false);
   });

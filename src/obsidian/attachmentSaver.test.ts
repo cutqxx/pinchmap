@@ -43,6 +43,22 @@ describe("createAttachmentSaver", () => {
     expect(getAvailablePath).toHaveBeenCalledExactlyOnceWith("holiday.jpeg", "Maps/Project.md");
   });
 
+  it.each([
+    ["image", "png", "image.png"],
+    ["photo.HEIC", "jpg", "photo.HEIC.jpg"],
+    ["scan.PNG", "png", "scan.PNG"],
+  ])("gives the file %s the .%s extension it is saved as: %s", async (name, extension, filename) => {
+    await saver()({ name, extension, data: DATA });
+
+    expect(getAvailablePath).toHaveBeenCalledExactlyOnceWith(filename, "Maps/Project.md");
+  });
+
+  it("replaces characters that break wiki links in the own name with dashes", async () => {
+    await saver()({ name: "a#b^c[d]e|f\\g/h.png", extension: "png", data: DATA });
+
+    expect(getAvailablePath).toHaveBeenCalledExactlyOnceWith("a-b-c-d-e-f-g-h.png", "Maps/Project.md");
+  });
+
   it("writes the bytes to exactly the free path it was given", async () => {
     getAvailablePath.mockResolvedValue("attachments/Pasted image 20261201090807 1.png");
 

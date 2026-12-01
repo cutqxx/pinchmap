@@ -1,8 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { IMAGE_EXTENSIONS, imageExtensionOf, isImageFileName } from "./imageFiles";
 
+const SUPPORTED_EXTENSIONS = ["avif", "bmp", "gif", "jpeg", "jpg", "png", "svg", "webp"];
+
+describe("IMAGE_EXTENSIONS", () => {
+  it("lists exactly the image types the spec supports", () => {
+    expect([...IMAGE_EXTENSIONS]).toEqual(SUPPORTED_EXTENSIONS);
+  });
+});
+
 describe("isImageFileName", () => {
-  it.each(IMAGE_EXTENSIONS)("accepts a .%s file", (extension) => {
+  it.each(SUPPORTED_EXTENSIONS)("accepts a .%s file", (extension) => {
     expect(isImageFileName(`photo.${extension}`)).toBe(true);
   });
 
@@ -30,6 +38,15 @@ describe("imageExtensionOf", () => {
     expect(imageExtensionOf({ name: "", type: "image/jpeg" })).toBe("jpg");
     expect(imageExtensionOf({ name: "blob", type: "image/svg+xml" })).toBe("svg");
     expect(imageExtensionOf({ name: "blob", type: "image/webp" })).toBe("webp");
+  });
+
+  it.each([
+    ["image/gif", "gif"],
+    ["image/bmp", "bmp"],
+    ["image/avif", "avif"],
+    ["IMAGE/GIF", "gif"],
+  ])("maps the MIME type %s to .%s when the name has no image extension", (type, extension) => {
+    expect(imageExtensionOf({ name: "image", type })).toBe(extension);
   });
 
   it("returns null for files that are not images", () => {

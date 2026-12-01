@@ -24,12 +24,16 @@ export interface ImageInsertionDeps {
   /** Changes whenever the map is loaded, reloaded or closed; an insertion started before must not land afterwards. */
   mapEpoch(): number;
   getMap(): MindMap;
-  isEditing(nodeId: NodeId): boolean;
-  /** Puts the text into the open input of the node; false when that input is no longer open. */
-  insertIntoDraft(nodeId: NodeId, text: string, at: TextRange): boolean;
+  /** Puts the text into the input the paste came from; false when that input is no longer open. */
+  insertIntoDraft(sessionId: number, text: string, at: TextRange): boolean;
   /** Adds the line at the end of the node text as one undo step. */
   appendToNodeText(nodeId: NodeId, line: string): void;
   readonly labels: { readonly saveFailed: string };
+}
+
+/** Files saved for a node that disappeared meanwhile stay in the vault; say which, so they can be found. */
+function warnUnlinked(links: readonly string[]): void {
+  console.warn(`Pinchmap: saved image left unlinked because its node or map is gone: ${links.join(", ")}`);
 }
 
 function reasonOf(error: unknown): string {
@@ -41,15 +45,35 @@ function reasonOf(error: unknown): string {
  * A saved file always stays in the vault, whatever happens to the map meanwhile.
  */
 export class ImageInsertion {
+  /** How many pastes per node are still saving. */
+  private readonly savingPastes = new Map<NodeId, number>();
+
   constructor(private readonly deps: ImageInsertionDeps) {}
 
-  async insertPasted(nodeId: NodeId, images: readonly PastedImage[], at: TextRange): Promise<void> {
+  /** True while images pasted into the node are still being saved. */
+  isSavingPasteFor(nodeId: NodeId): boolean {
+    return this.savingPastes.has(nodeId);
+  }
+
+  /**
+   * The links land at the paste position only while the very input the paste came from
+   * (`sessionId`) is still open; otherwise they go to the end of the node text as one undo step.
+   */
+  async insertPasted(nodeId: NodeId, images: readonly PastedImage[], at: TextRange, sessionId: number): Promise<void> {
     const epoch = this.deps.mapEpoch();
-    const links = await this.saveAll(images);
-    if (links === null || links.length === 0 || !this.isStillTarget(nodeId, epoch)) return;
-    const text = links.join("\n");
-    if (this.deps.isEditing(nodeId) && this.deps.insertIntoDraft(nodeId, text, at)) return;
-    this.deps.appendToNodeText(nodeId, text);
+    this.countPaste(nodeId, +1);
+    try {
+      const links = await this.saveAll(images);
+      if (links === null || links.length === 0) return;
+      if (this.isStillTarget(nodeId, epoch)) this.insertLinks(nodeId, links.join("\n"), at, sessionId);
+      else warnUnlinked(links);
+    } finally {
+      this.countPaste(nodeId, -1);
+    }
+  }
+
+  private insertLinks(nodeId: NodeId, text: string, at: TextRange, sessionId: number): void {
+    if (!this.deps.insertIntoDraft(sessionId, text, at)) this.deps.appendToNodeText(nodeId, text);
   }
 
   /** Appends the link of an image chosen from the vault, or saved from a file chosen on the device, to the node text. */
@@ -58,8 +82,9 @@ export class ImageInsertion {
     const link = await this.reportingFailure(() =>
       source === "vault" ? this.pickVaultLink() : this.saveDeviceImage(nodeId, epoch),
     );
-    if (link === null || !this.isStillTarget(nodeId, epoch)) return;
-    this.deps.appendToNodeText(nodeId, link);
+    if (link === null) return;
+    if (this.isStillTarget(nodeId, epoch)) this.deps.appendToNodeText(nodeId, link);
+    else if (source === "device") warnUnlinked([link]);
   }
 
   private async pickVaultLink(): Promise<string | null> {
@@ -94,6 +119,7 @@ export class ImageInsertion {
     try {
       return await work();
     } catch (error) {
+      console.error("Pinchmap: image insertion failed", error);
       this.deps.host.notify(`${this.deps.labels.saveFailed}: ${reasonOf(error)}`);
       return null;
     }
@@ -101,5 +127,11 @@ export class ImageInsertion {
 
   private isStillTarget(nodeId: NodeId, epoch: number): boolean {
     return this.deps.mapEpoch() === epoch && this.deps.getMap().nodes.has(nodeId);
+  }
+
+  private countPaste(nodeId: NodeId, change: 1 | -1): void {
+    const count = (this.savingPastes.get(nodeId) ?? 0) + change;
+    if (count > 0) this.savingPastes.set(nodeId, count);
+    else this.savingPastes.delete(nodeId);
   }
 }

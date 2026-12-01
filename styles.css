@@ -91,6 +91,13 @@
   user-select: none;
 }
 
+/* Rendered links and tags are inert: a tap selects the node, the link bubble opens links. */
+.pinchmap-node-content a,
+.pinchmap-node-content .tag {
+  pointer-events: none;
+  -webkit-touch-callout: none;
+}
+
 .pinchmap-node-content .internal-embed {
   max-width: 100%;
 }

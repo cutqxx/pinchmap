@@ -140,3 +140,115 @@ describe("MapEditor with rendered node content", () => {
     expect(textElement?.textContent).toBe("See [[Note|the note]] and **more**");
   });
 });
+
+describe("MapEditor re-laying out when rendered content changes size", () => {
+  interface PendingRender {
+    readonly el: HTMLElement;
+    readonly key: string;
+    resolve(): void;
+  }
+
+  const PLAIN_SIZE = { width: 80, height: 30 };
+  const GROWN_SIZE = { width: 200, height: 160 };
+  const SIBLINGS = buildMindMap([
+    { id: "r1", text: "Root", parentId: null },
+    { id: "a", text: "![[photo.png]]", parentId: "r1" },
+    { id: "b", text: "B", parentId: "r1" },
+  ]);
+
+  let pendingRenders: PendingRender[];
+  let lateEditor: MapEditor;
+
+  /** A node is plain-sized until the test marks its content as grown (a finished render or a loaded image). */
+  function stubNodeSizes(): void {
+    const sizeOf = (element: HTMLElement) =>
+      element.classList.contains("pinchmap-node") && element.querySelector("[data-grown]") !== null ? GROWN_SIZE : PLAIN_SIZE;
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return sizeOf(this).width;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return sizeOf(this).height;
+      },
+    });
+  }
+
+  beforeEach(() => {
+    editor.destroy();
+    stubNodeSizes();
+    pendingRenders = [];
+    lateEditor = new MapEditor({
+      container,
+      host,
+      requestFrame: (callback) => pendingFrames.push(callback),
+      renderNodeContent: (el, _text, key) => new Promise<void>((resolve) => pendingRenders.push({ el, key, resolve })),
+    });
+    editor = lateEditor;
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, "offsetWidth");
+    Reflect.deleteProperty(HTMLElement.prototype, "offsetHeight");
+  });
+
+  async function finishRender(key: string, fill: (el: HTMLElement) => void): Promise<void> {
+    const pending = pendingRenders.find((candidate) => candidate.key === key);
+    if (pending === undefined) throw new Error(`no render for ${key}`);
+    fill(pending.el);
+    pending.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+
+  function topOf(id: string): number {
+    return Number.parseFloat(nodeElement(id).style.top);
+  }
+
+  /** Compares the placed boxes with the sizes the nodes have now. */
+  function siblingsOverlap(): boolean {
+    const aTop = topOf("a");
+    const bTop = topOf("b");
+    return !(bTop >= aTop + nodeElement("a").offsetHeight || aTop >= bTop + nodeElement("b").offsetHeight);
+  }
+
+  function loadSiblings(): void {
+    lateEditor.loadMap(SIBLINGS);
+    flushFrames();
+  }
+
+  it("asks for a frame when a render finishes late and moves the sibling clear of the grown node", async () => {
+    loadSiblings();
+    pendingFrames.length = 0;
+
+    await finishRender("a", (el) => {
+      el.appendChild(document.createElement("p")).dataset.grown = "true";
+    });
+
+    expect(pendingFrames.length).toBeGreaterThan(0);
+    expect(siblingsOverlap()).toBe(true);
+    flushFrames();
+    expect(siblingsOverlap()).toBe(false);
+  });
+
+  it("asks for a frame when an image inside the content loads late and moves the sibling clear", async () => {
+    loadSiblings();
+    await finishRender("a", (el) => {
+      el.appendChild(document.createElement("img"));
+    });
+    flushFrames();
+    expect(siblingsOverlap()).toBe(false);
+    const image = nodeElement("a").querySelector("img");
+    if (image === null) throw new Error("no rendered image");
+
+    image.dataset.grown = "true";
+    image.dispatchEvent(new Event("load"));
+
+    expect(pendingFrames.length).toBeGreaterThan(0);
+    expect(siblingsOverlap()).toBe(true);
+    flushFrames();
+    expect(siblingsOverlap()).toBe(false);
+  });
+});

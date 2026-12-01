@@ -125,8 +125,9 @@ function pressEscape(): void {
   flushFrames();
 }
 
+/** Lets every queued promise callback run: a macrotask runs only after the microtask queue is empty. */
 async function settle(): Promise<void> {
-  for (let i = 0; i < 10; i++) await Promise.resolve();
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
 }
 
 async function finishSave(index: number, link: string): Promise<void> {
@@ -252,7 +253,9 @@ describe("MapEditor pasting an image while typing", () => {
     expect(textOf("b")).toBe("B");
   });
 
-  it("inserts the link nowhere when the node is deleted before the save finishes", async () => {
+  // Wiring check: ImageInsertion's own target check is proven in imageInsertion.test.ts;
+  // here NodeEdits would also refuse a missing node, so this only shows nothing lands end to end.
+  it("ends up with no link anywhere and one saved file when the node is deleted before the save finishes", async () => {
     openMap(SAMPLE);
     editor.beginEditingNode("b");
     paste({ files: [image("x.png", "image/png")] }, 1);
@@ -265,6 +268,7 @@ describe("MapEditor pasting an image while typing", () => {
 
     expect(mapAfterDelete.nodes.has("b")).toBe(false);
     expect(editor.getMap()).toBe(mapAfterDelete);
+    expect(host.saveAttachment).toHaveBeenCalledTimes(1);
   });
 
   it("inserts the link nowhere when the map is reloaded before the save finishes", async () => {
@@ -307,5 +311,119 @@ describe("MapEditor pasting an image while typing", () => {
 
     expect(textOf("a")).toBe("Hello world");
     expect(host.saveAttachment).toHaveBeenCalledTimes(1);
+  });
+});
+
+function pressTab(): void {
+  textarea().dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+  flushFrames();
+}
+
+function type(text: string): void {
+  textarea().value = text;
+  textarea().dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+/** The id of the one node on screen that is not in the sample map. */
+function newNodeId(): string {
+  const ids = [...container.querySelectorAll<HTMLElement>(".pinchmap-node")].map((element) => element.dataset.nodeId ?? "");
+  const created = ids.filter((id) => !SAMPLE.nodes.has(id));
+  if (created.length !== 1) throw new Error(`expected one new node, found ${created.length}`);
+  return created[0] ?? "";
+}
+
+describe("MapEditor image link landing while a new node is being typed", () => {
+  /** Pastes into "a", ends its input with Tab and leaves the new child of "a" open for typing. */
+  function pasteIntoAThenOpenNewChild(): string {
+    openMap(SAMPLE);
+    editor.beginEditingNode("a");
+    paste({ files: [image("x.png", "image/png")] }, 11);
+    pressTab();
+    return newNodeId();
+  }
+
+  it("keeps the link of the other node when the new node is left empty and dropped", async () => {
+    const newId = pasteIntoAThenOpenNewChild();
+
+    await finishSave(0, "![[x.png]]");
+    pressEscape();
+
+    expect(editor.getMap().nodes.has(newId)).toBe(false);
+    expect(textOf("a")).toBe("Hello world\n![[x.png]]");
+  });
+
+  it("saves the link of the other node while the new node is still open", async () => {
+    pasteIntoAThenOpenNewChild();
+    host.onMapChanged.mockClear();
+
+    await finishSave(0, "![[x.png]]");
+
+    expect(host.onMapChanged).toHaveBeenCalledTimes(1);
+    expect(textOf("a")).toBe("Hello world\n![[x.png]]");
+  });
+
+  it("undoes the typed new node and the link of the other node as two separate steps", async () => {
+    const newId = pasteIntoAThenOpenNewChild();
+
+    await finishSave(0, "![[x.png]]");
+    type("New");
+    pressEscape();
+    expect(textOf(newId)).toBe("New");
+
+    editor.undo();
+    expect(editor.getMap().nodes.has(newId)).toBe(false);
+    expect(textOf("a")).toBe("Hello world\n![[x.png]]");
+
+    editor.undo();
+    expect(textOf("a")).toBe("Hello world");
+  });
+
+  it("keeps a new node whose only content is an image still being saved when its input ends", async () => {
+    openMap(SAMPLE);
+    editor.beginEditingNode("a");
+    pressTab();
+    const newId = newNodeId();
+    paste({ files: [image("x.png", "image/png")] });
+    pressEscape();
+
+    await finishSave(0, "![[x.png]]");
+
+    expect(textOf(newId)).toBe("![[x.png]]");
+    editor.undo();
+    expect(textOf(newId)).toBe("");
+    editor.undo();
+    expect(editor.getMap().nodes.has(newId)).toBe(false);
+  });
+});
+
+describe("MapEditor image link landing in a later input of the same node", () => {
+  it("adds the link at the end of the node and of the new draft, not at the old cursor", async () => {
+    openMap(SAMPLE);
+    editor.beginEditingNode("a");
+    paste({ files: [image("x.png", "image/png")] }, 5);
+    pressEscape();
+    editor.beginEditingNode("a");
+    type("Hello brave world");
+
+    await finishSave(0, "![[x.png]]");
+
+    expect(textarea().value).toBe("Hello brave world\n![[x.png]]");
+    pressEscape();
+    expect(textOf("a")).toBe("Hello brave world\n![[x.png]]");
+  });
+
+  it("makes the late link its own undo step", async () => {
+    openMap(SAMPLE);
+    editor.beginEditingNode("a");
+    paste({ files: [image("x.png", "image/png")] }, 5);
+    pressEscape();
+    editor.beginEditingNode("a");
+
+    await finishSave(0, "![[x.png]]");
+    pressEscape();
+    expect(textOf("a")).toBe("Hello world\n![[x.png]]");
+
+    editor.undo();
+    expect(textOf("a")).toBe("Hello world");
   });
 });

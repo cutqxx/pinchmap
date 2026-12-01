@@ -15,11 +15,11 @@
 // model/nodeLinks.ts
 export type NodeLink =
   | { kind: "wiki"; target: string; label: string }     // target = note + "#heading" | "#^block" (no alias)
-  | { kind: "external"; url: string; label: string };   // http/https/mailto/... except the denied schemes
+  | { kind: "external"; url: string; label: string };   // only allowed schemes: http, https, mailto, obsidian, tel (0.2.5)
 export interface NodeEmbed { start: number; end: number; syntax: "wiki" | "markdown"; target: string; alias?: string }
 export function linksOf(text: string): NodeLink[];      // text order; skips embeds, code spans, fenced code
 export function embedsOf(text: string): NodeEmbed[];    // same scanner; ranges index into `text`
-export function isOpenableUrl(url: string): boolean;    // false for javascript:, data:, vbscript: (case-insensitive, trimmed)
+export function isOpenableUrl(url: string): boolean;    // allowlist since 0.2.5: http:, https:, mailto:, obsidian:, tel: (case-insensitive, trimmed)
 
 // model/imageFiles.ts
 export const IMAGE_EXTENSIONS: readonly ["avif","bmp","gif","jpeg","jpg","png","svg","webp"];
@@ -104,7 +104,7 @@ export interface AttachmentFile { name: string | null; extension: string; data: 
 - Новый `render/mapRendererContent.test.ts`: интеграция с `MapRenderer`: выделение, сдвиг, свёртывание, смена цвета и правка другой ноды не вызывают рендер (счётчик вызовов фейка); после `onSettled` нода перемеряется (стабы `offsetWidth/offsetHeight`) и `computeLayout` даёт непересекающиеся габариты соседей; `click` и `auxclick` внутри ноды: `defaultPrevented === true` и событие не доходит до слушателя на `container`; после выхода из ввода содержимое снова оформленное.
 - Существующий `mapRendererEditing.test.ts` остаётся без изменения утверждений; допустима только правка селектора `span` → `div`, если он есть.
 - Новый `editor/mapEditorRichContent.test.ts` (шаблон `mapEditorNodeMenu.test.ts`): тап по `a` внутри ноды выделяет ноду; ввод по двойному тапу показывает textarea с сырым Markdown.
-- `format/`: новая golden-фикстура `format/__fixtures__/phase2-rich-text.md` (вики-ссылки с псевдонимом, заголовком `#` и блоком `#^`, внешние ссылки, голые URL, теги, `![[…]]` и `![](…)`, код в тексте нод, многострочная нода с `^id` на последней строке) и тест «читать → записать = тот же файл байт в байт» рядом с `roundTrip.test.ts`.
+- `format/`: новая golden-фикстура `format/__fixtures__/phase2-rich-text.md` (вики-ссылки с псевдонимом, заголовком `#` и блоком `#^`, внешние ссылки, голые URL, теги, `![[…]]` и `![](…)`, код в тексте нод, многострочная нода с `^id` в конце первой строки) и тест «читать → записать = тот же файл байт в байт» рядом с `roundTrip.test.ts`.
 - `obsidian/nodeContentRenderer.test.ts` (с `vi.mock("obsidian")`): один компонент на ключ, новый рендер выгружает прежний, `dispose` выгружает все, `sourcePath` берётся в момент вызова.
 
 **Standards to honor.** `clean-code: SRP` (содержимое отдельно от раскладки), `clean-code: naming` (имена из лексикона), `architecture-patterns: dependency direction` (render не знает obsidian), `tdd-practices: behavior-based naming`, `tdd-practices: test independence`.
@@ -130,7 +130,7 @@ export interface AttachmentFile { name: string | null; extension: string; data: 
 - `model/nodeLinks.ts`, `model/index.ts`: `NodeLink`, `linksOf`, `embedsOf`, `isOpenableUrl` (сигнатуры в глобальном заголовке; `embedsOf` нужен Slice 20, но сканер общий, поэтому пишется сразу).
 - `render/linkIcon.ts`: `createLinkIcon(doc: Document): SVGElement`.
 - `render/mapRenderer.ts`: у ноды с ссылками в обычном режиме — класс `has-link` и элемент `span.pinchmap-link-icon` (сразу после текстового элемента, `aria-hidden`, `pointer-events: none`, абсолютно в правом верхнем углу **вне** потока, поэтому размер ноды не меняется); при вводе иконка скрыта. Наличие ссылок считается только при смене текста ноды (кэш `Map<NodeId, {text, hasLinks}>`).
-- `editor/linkBubble.ts`: `createLinkBubble(doc: Document, container: HTMLElement, labels: LinkBubbleLabels): LinkBubble`, где `LinkBubble { show(anchor: HTMLElement, links: NodeLink[], onOpen: (link: NodeLink) => void): void; hide(): void; isOpen(): boolean; destroy(): void }` и `LinkBubbleLabels { open: string }`. DOM: `div.pinchmap-link-bubble` как последний ребёнок `container` (после канваса, чтобы Tab с канваса попадал на бабл), `position: fixed`, кнопки `button.pinchmap-link-bubble-button`. Одна ссылка — текст кнопки `labels.open`; несколько — текст кнопки `link.label`, `aria-label` = `${labels.open}: ${link.label}`. Escape внутри бабла закрывает его и возвращает фокус на канвас (колбэк).
+- `editor/linkBubble.ts`: `createLinkBubble(doc: Document, container: HTMLElement, labels: LinkBubbleLabels): LinkBubble`, где `LinkBubble { show(anchor: HTMLElement, links: NodeLink[], onOpen: (link: NodeLink) => void): void; hide(): void; isOpen(): boolean; destroy(): void }` и `LinkBubbleLabels { open: string }`. DOM: `div.pinchmap-link-bubble` как последний ребёнок `container` (после канваса, чтобы Tab с канваса попадал на бабл), `position: fixed`, кнопки `button.pinchmap-link-bubble-button`. Одна ссылка — текст кнопки `labels.open`; несколько — текст кнопки `link.label`, `aria-label` = `${labels.open}: ${link.label}`. С 0.2.5 у каждой кнопки `title` = цель ссылки (цель вики-ссылки или адрес), и она же входит в `aria-label`. Escape внутри бабла закрывает его и возвращает фокус на канвас (колбэк).
 - `editor/linkBubbleController.ts`: `class LinkBubbleController`, `constructor(deps: { bubble: LinkBubble; getMap: () => MindMap; getNodeElement: (id: NodeId) => HTMLElement | null; openLink: (link: NodeLink) => void; focusCanvas: () => void })`; методы `onNodeTap(nodeId: NodeId | null, isAdditive: boolean): void`, `close(): void`, `sync(map: MindMap): void` (закрывает, если карта — другой экземпляр, чем при открытии), `destroy(): void`.
 - `editor/mapEditor.ts` и `mapEditorOptions`: создание контроллера; в `handleIntent` **в самом начале**, до обработки камеры, `close()` для любого интента, кроме `tap`; в `case "tap"` после `handleTap` — `onNodeTap(...)` (для нода-цели и не-аддитивного тапа; для остальных целей и холста — `close()`); в `renderFrame` — `sync(displayMap)`. `handleDoubleTap` вызывает `handleTap`, но не `onNodeTap`.
 - `editor/index.ts`: экспорт новых типов (`LinkBubbleLabels`), `MapHost.openLink?`.
@@ -239,7 +239,7 @@ export interface AttachmentFile { name: string | null; extension: string; data: 
 - Новый `editor/mapEditorImagePaste.test.ts` (шаблон `mapEditorNodeMenu.test.ts`): `paste`-событие на реальном textarea в happy-dom (если `ClipboardEvent` недоступен — обычный `Event` с `clipboardData` через `Object.defineProperty`); буфер без картинок — событие не отменено (обычная вставка).
 - Новый `obsidian/pastedImageName.test.ts`: формат и нули слева.
 - Новый `obsidian/attachmentSaver.test.ts` (фейковые зависимости): имя для вставленной и для именованной; путь берётся из `getAvailablePath`; существующий файл не перезаписывается (ошибка `createBinary` пробрасывается); префикс `!` добавляется, если его нет.
-- `format/`: тест на текст ноды со ссылкой-картинкой в строке продолжения: `^id` остаётся на последней строке, остальной файл не меняется.
+- `format/`: тест на текст ноды со ссылкой-картинкой в строке продолжения: `^id` остаётся в конце первой строки пункта (там его читает `parseMapFile`, `format/` не меняется), остальной файл не меняется.
 
 **Standards to honor.** `clean-code: error handling`, `clean-code: SRP` (гонки в одном классе), `architecture-patterns: dependency direction`, `tdd-practices: test independence`, `ai-ergonomics: explicitness` (контракт `AttachmentFile` явный).
 
@@ -313,6 +313,21 @@ export interface AttachmentFile { name: string | null; extension: string; data: 
 | `review-org-standards` | excellent | Правила `CLAUDE.md`: русские документы и английский код, версии в трёх файлах, `lint/test/build` перед коммитом |
 
 Не включены: `review-behavioral` (мало истории по новым файлам), `review-team-practices`, `review-ai-ergonomics` (фаза не про это).
+
+## Бэклог после ревью
+
+Отложено по итогам ревью в конце спека (исправления 0.2.5 сделаны, эти пункты — нет):
+
+- `MapEditor` и `obsidian/mapView.ts` растут, подписи расползаются: собрать их в один объект `EditorLabels`, а `mapSession`/`mapEpoch` — в отдельный `MapLifecycle`.
+- `MapHost` и `ImageInsertionHost` дублируют типы методов вложений (`saveAttachment`, `pickVaultImage`, `pickDeviceImage`).
+- Источник картинки `"vault" | "device"` — сделать данными (таблица источников), а не ветвлением.
+- `render/` знает разметку Obsidian (`.internal-embed`, `markdown-rendered`): передавать её через опции.
+- Компоненты Obsidian на ноду не освобождаются при удалении ноды (только при новом рендере того же ключа и при закрытии вида).
+- Логика `pickDeviceImage` из `mapView.ts` должна жить в `devicePicker.ts`, а `asEmbedLink` — в своём файле.
+- Помощник `hasNode(map, id)` в `model/` вместо повторяющихся `map.nodes.has(id)`.
+- Регулярное выражение огороженного блока кода общее с `format/codeLines.ts`; правила закрывающего ограждения по CommonMark.
+- Многострочный встроенный код (обратные кавычки через перенос строки) в сканере ссылок.
+- Не-картинка, выбранная на устройстве, молча отбрасывается — возможно, нужно уведомление.
 
 ## Escalation Log
 

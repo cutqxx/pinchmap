@@ -24,6 +24,8 @@ export interface TextEditSession {
   cancel(): void;
   /** Replaces the range (clamped to the current text) as if typed: the cursor ends after the text. */
   insertAt(text: string, at: TextRange): void;
+  /** Adds the line below the current text and leaves the cursor where the user put it. */
+  appendLine(line: string): void;
 }
 
 function isImeComposing(event: KeyboardEvent): boolean {
@@ -70,10 +72,17 @@ export function beginTextEdit(options: TextEditOptions): TextEditSession {
     textarea.setSelectionRange(start + text.length, start + text.length);
     onDraftChanged(readDraft());
   };
+  const appendLine = (line: string): void => {
+    const { selectionStart, selectionEnd } = textarea;
+    textarea.value = textarea.value === "" ? line : `${textarea.value}\n${line}`;
+    textarea.setSelectionRange(selectionStart, selectionEnd);
+    onDraftChanged(readDraft());
+  };
   const session: TextEditSession = {
     commit: (end = { kind: "programmatic" }) => commitEndedBy(end),
     cancel: () => void finish(),
     insertAt,
+    appendLine,
   };
 
   textarea.addEventListener("input", () => onDraftChanged(readDraft()));

@@ -295,6 +295,17 @@ describe("MapRenderer clicks on rendered links", () => {
   }
 });
 
+describe("stylesheet for rendered links and tags", () => {
+  it("makes them inert to pointers and to the iOS link menu", async () => {
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync("styles.css", "utf8");
+    const rule = /\.pinchmap-node-content a,\s*\.pinchmap-node-content \.tag\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+
+    expect(rule).toMatch(/pointer-events:\s*none/);
+    expect(rule).toMatch(/-webkit-touch-callout:\s*none/);
+  });
+});
+
 describe("MapRenderer without a render function", () => {
   it("shows the node text as plain text and never renders", () => {
     const plainContainer = document.createElement("div");

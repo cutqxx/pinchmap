@@ -120,7 +120,7 @@ Every push runs lint, the tests and the build. Only a push to `main` publishes: 
 
 ## Roadmap
 
-Phase 1 (this release) covers the core editor. Next phases, in order: rich nodes (rendered Markdown, links, images), performance on 1000-node maps (then submission to the community directory), embedding maps in notes, appearance presets, search, and export to PNG / SVG / PDF / clean Markdown. See [`docs/specs/pinchmap-discovery.md`](docs/specs/pinchmap-discovery.md).
+Phase 1 (0.1.x) delivered the core editor; phase 2 (0.2.x) shipped rich nodes: rendered Markdown, links with an "Open link" bubble, and images from the clipboard, the vault or the device. Next phases, in order: performance on 1000-node maps (then submission to the community directory), embedding maps in notes, appearance presets, search, and export to PNG / SVG / PDF / clean Markdown. See [`docs/specs/pinchmap-discovery.md`](docs/specs/pinchmap-discovery.md).
 
 ## License
 

@@ -298,3 +298,22 @@ describe("NodeContentView without a render function", () => {
     expect(textElement.textContent).toBe("Saved");
   });
 });
+
+describe("NodeContentView rendered links", () => {
+  it("takes every rendered link out of the Tab order", async () => {
+    const view = new NodeContentView({ render, onSettled });
+    view.show(textElement, "n1", "[[A]] and [b](https://b.com)");
+    const pending = pendingRenders[0];
+    if (pending === undefined) throw new Error("no render");
+    const paragraph = pending.el.appendChild(document.createElement("p"));
+    paragraph.appendChild(document.createElement("a")).setAttribute("href", "A");
+    paragraph.appendChild(document.createElement("a")).setAttribute("href", "https://b.com");
+
+    pending.resolve();
+    await settle();
+
+    const anchors = [...textElement.querySelectorAll("a")];
+    expect(anchors).toHaveLength(2);
+    expect(anchors.map((anchor) => anchor.tabIndex)).toEqual([-1, -1]);
+  });
+});

@@ -287,6 +287,7 @@ export class MapEditor {
       renderFrame: () => this.renderFrame(),
       scheduleFrame: () => this.scheduleFrame(),
       beginEditingNewNode: (nodeId, origin) => this.textEditing.beginEditing(nodeId, origin),
+      rebaseNewNodeOrigin: (edit) => this.textEditing.rebaseNewNodeOrigin(edit),
     });
   }
 
@@ -305,7 +306,8 @@ export class MapEditor {
       onPasteImages:
         this.host.saveAttachment === undefined
           ? undefined
-          : (nodeId, images, at) => void this.imageInsertion.insertPasted(nodeId, images, at),
+          : (nodeId, images, at, sessionId) => void this.imageInsertion.insertPasted(nodeId, images, at, sessionId),
+      isAwaitingImage: (nodeId) => this.imageInsertion.isSavingPasteFor(nodeId),
     });
   }
 
@@ -314,9 +316,11 @@ export class MapEditor {
       host: this.host,
       mapEpoch: () => this.getMapEpoch(),
       getMap: () => this.nodeEdits.getDisplayMap(),
-      isEditing: (nodeId) => this.textEditing.currentDraft()?.nodeId === nodeId,
-      insertIntoDraft: (nodeId, text, at) => this.textEditing.insertIntoDraft(nodeId, text, at),
-      appendToNodeText: (nodeId, line) => this.nodeEdits.appendToNodeText(nodeId, line),
+      insertIntoDraft: (sessionId, text, at) => this.textEditing.insertIntoDraft(sessionId, text, at),
+      appendToNodeText: (nodeId, line) => {
+        this.nodeEdits.appendToNodeText(nodeId, line);
+        this.textEditing.appendToOpenDraft(nodeId, line);
+      },
       labels: { saveFailed: saveFailedLabel },
     });
   }

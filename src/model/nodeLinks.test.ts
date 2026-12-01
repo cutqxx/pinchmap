@@ -36,6 +36,29 @@ describe("linksOf Markdown links", () => {
   });
 });
 
+describe("linksOf Markdown link destinations", () => {
+  it.each([
+    ["space inside a plain address", "[a](my file.md)", []],
+    ["several words as an address", "[a](foo bar baz)", []],
+    ["junk after an angled address", "[a](<x>junk)", []],
+    ["junk after a title", '[a](x.md "t" junk)', []],
+    ["unclosed title", '[a](x.md "t)', []],
+    ["double-quoted title", '[a](x.md "the title")', [wiki("x.md", "a")]],
+    ["single-quoted title", "[a](x.md 'the title')", [wiki("x.md", "a")]],
+    ["parenthesised title", "[a](x.md (the title))", [wiki("x.md", "a")]],
+    ["title containing a closing parenthesis", '[a](https://e.com "see (1) and )")', [external("https://e.com", "a")]],
+    ["spaces around address and title", '[a](  https://e.com   "t"   )', [external("https://e.com", "a")]],
+    ["angled address with spaces and a title", "[a](<my file.md> 'title')", [wiki("my file.md", "a")]],
+    ["tab before the closing parenthesis", "[a](x.md\t)", [wiki("x.md", "a")]],
+  ])("%s", (_name, text, expected) => {
+    expect(linksOf(text)).toEqual(expected);
+  });
+
+  it("does not take the address of a rejected link as an embed either", () => {
+    expect(embedsOf("![a](my picture.png)")).toEqual([]);
+  });
+});
+
 describe("linksOf bare addresses", () => {
   it.each([
     ["http", "go http://a.com now", [external("http://a.com")]],
@@ -89,6 +112,13 @@ describe("linksOf unsafe schemes", () => {
     "[x](  data:text/html;base64,AAAA)",
     "[x](VBScript:msgbox)",
     "[x](<javascript:alert(1)>)",
+    "[x](file:///etc/passwd)",
+    "[x](blob:https://a.com/1234)",
+    "[x](app://local/index.html)",
+    "[x](custom-scheme:payload)",
+    "[x](%6Aavascript:alert(1))",
+    "[x](<%6Aavascript:alert(1)>)",
+    "[x](%66ile:///etc/passwd)",
   ])("drops %j", (text) => {
     expect(linksOf(text)).toEqual([]);
   });
@@ -136,12 +166,37 @@ describe("embedsOf", () => {
   });
 });
 
-describe("isOpenableUrl", () => {
-  it.each(["https://a.com", "http://a.com", "mailto:a@b.co", "obsidian://open?vault=x", "relative/path"])("allows %s", (url) => {
-    expect(isOpenableUrl(url)).toBe(true);
+describe("linksOf allowed schemes", () => {
+  it.each([
+    ["tel", "[call](tel:+123456)", [external("tel:+123456", "call")]],
+    ["obsidian", "[open](obsidian://open?vault=x)", [external("obsidian://open?vault=x", "open")]],
+    ["upper-case scheme", "[site](HTTPS://a.com)", [external("HTTPS://a.com", "site")]],
+  ])("%s", (_name, text, expected) => {
+    expect(linksOf(text)).toEqual(expected);
   });
+});
 
-  it.each(["javascript:alert(1)", " JAVASCRIPT:alert(1)", "data:text/html,x", "vbscript:x", "jav\nascript:x"])("refuses %j", (url) => {
+describe("isOpenableUrl", () => {
+  it.each(["https://a.com", "http://a.com", "HTTP://A.COM", "mailto:a@b.co", "obsidian://open?vault=x", "tel:+123", " https://a.com"])(
+    "allows %j",
+    (url) => {
+      expect(isOpenableUrl(url)).toBe(true);
+    },
+  );
+
+  it.each([
+    "javascript:alert(1)",
+    " JAVASCRIPT:alert(1)",
+    "data:text/html,x",
+    "vbscript:x",
+    "jav\nascript:x",
+    "file:///etc/passwd",
+    "blob:https://a.com/1234",
+    "app://local/index.html",
+    "custom-scheme:payload",
+    "relative/path",
+    "",
+  ])("refuses %j", (url) => {
     expect(isOpenableUrl(url)).toBe(false);
   });
 });

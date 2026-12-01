@@ -10,7 +10,7 @@ export interface NodeEmbed {
   readonly alias?: string;
 }
 
-const DENIED_SCHEMES = ["javascript:", "data:", "vbscript:"];
+const ALLOWED_SCHEMES = ["http:", "https:", "mailto:", "obsidian:", "tel:"];
 const SCHEME_PATTERN = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 const FENCE_PATTERN = /^\s*(`{3,}(?!.*`)|~{3,})/;
 const BARE_URL_PATTERN = /^https?:\/\/[^\s<>]+/i;
@@ -42,11 +42,15 @@ export function embedsOf(text: string): NodeEmbed[] {
   return scan(text).embeds;
 }
 
-/** Unsafe schemes are refused case-insensitively; whitespace and control characters browsers ignore are dropped first. */
+/**
+ * Only http, https, mailto, obsidian and tel addresses open (case-insensitive); anything else
+ * (javascript:, data:, file:, blob:, app:, custom schemes, no scheme) does not.
+ * Whitespace and control characters browsers ignore are dropped first.
+ */
 export function isOpenableUrl(url: string): boolean {
   // eslint-disable-next-line no-control-regex
   const normalized = url.replace(/[\u0000- ]/g, "").toLowerCase();
-  return !DENIED_SCHEMES.some((scheme) => normalized.startsWith(scheme));
+  return ALLOWED_SCHEMES.some((scheme) => normalized.startsWith(scheme));
 }
 
 function scan(text: string): Scanned {
@@ -152,16 +156,34 @@ function matchingBracketEnd(line: string, open: number): number {
   return -1;
 }
 
-/** Reads `address` or `<address>` plus an optional title up to the closing `)`. */
+/**
+ * Reads `address` or `<address>`, then only whitespace, an optional title ("…", '…' or (…))
+ * and whitespace before the closing `)`; anything else there means it is no link.
+ */
 function readDestination(line: string, from: number): { address: string; end: number } | null {
-  let start = from;
-  while (line[start] === " ") start += 1;
+  const start = skipWhitespace(line, from);
   const isAngled = line[start] === "<";
   const address = isAngled ? readAngled(line, start) : readPlain(line, start);
   if (address === null) return null;
-  const close = line.indexOf(")", address.end);
-  if (close === -1) return null;
-  return { address: address.text, end: close + 1 };
+  const afterAddress = skipWhitespace(line, address.end);
+  const afterTitle = afterAddress > address.end ? skipWhitespace(line, titleEnd(line, afterAddress)) : afterAddress;
+  return line[afterTitle] === ")" ? { address: address.text, end: afterTitle + 1 } : null;
+}
+
+const TITLE_CLOSERS: Readonly<Record<string, string>> = { '"': '"', "'": "'", "(": ")" };
+
+/** Where an optional link title starting at `start` ends; `start` itself when there is none or it is unclosed. */
+function titleEnd(line: string, start: number): number {
+  const closer = TITLE_CLOSERS[line[start] ?? ""];
+  if (closer === undefined) return start;
+  const close = line.indexOf(closer, start + 1);
+  return close === -1 ? start : close + 1;
+}
+
+function skipWhitespace(line: string, from: number): number {
+  let index = from;
+  while (index < line.length && /\s/.test(line[index] ?? "")) index += 1;
+  return index;
 }
 
 function readAngled(line: string, start: number): { text: string; end: number } | null {
@@ -186,6 +208,8 @@ function linkOfAddress(address: string, label: string): NodeLink | undefined {
     return isOpenableUrl(address) ? { kind: "external", url: address, label: label === "" ? address : label } : undefined;
   }
   const target = safeDecode(address);
+  // A percent-encoded scheme (`%6Aavascript:`) must not sneak through as a note name.
+  if (SCHEME_PATTERN.test(target)) return undefined;
   return { kind: "wiki", target, label: label === "" ? target : label };
 }
 

@@ -20,6 +20,17 @@ export interface NodeEditsDeps {
   renderFrame(): void;
   scheduleFrame(): void;
   beginEditingNewNode(nodeId: NodeId, origin: NewNodeOrigin): void;
+  /** Lets an open new-node input take in an edit landing underneath it; returns the undo base for that edit. */
+  rebaseNewNodeOrigin?(edit: MapEdit): MindMap | undefined;
+}
+
+/** Adds the line below the node text; a missing node leaves the map as it is. */
+function withAppendedLine(nodeId: NodeId, line: string): MapEdit {
+  return (map) => {
+    if (!map.nodes.has(nodeId)) return map;
+    const oldText = getNode(map, nodeId).text;
+    return setNodeText(map, { nodeId, text: canonicalNodeText(oldText === "" ? line : `${oldText}\n${line}`) });
+  };
 }
 
 export class NodeEdits {
@@ -39,11 +50,13 @@ export class NodeEdits {
   /**
    * The single entry point for committed changes to the map.
    * `undoBase` is the map one undo step returns to; it defaults to the map before the edit.
+   * With an explicit base the step exists whenever the result differs from that base, even when
+   * the edit itself changes nothing on screen (a new node committed with the text it was shown with).
    */
   applyEdit(edit: MapEdit, undoBase?: MindMap): void {
     const settledMap = this.mapWithSettledSides();
     const updatedMap = edit(settledMap);
-    if (updatedMap === settledMap) return;
+    if (updatedMap === (undoBase ?? settledMap)) return;
     this.history.push(undoBase ?? settledMap);
     this.displayMap = updatedMap;
     this.notifyHistoryChanged();
@@ -152,11 +165,8 @@ export class NodeEdits {
   /** Adds the line below the node text as one undo step; nothing happens when the node is gone. */
   appendToNodeText(nodeId: NodeId, line: string): void {
     if (!this.hasNode(nodeId)) return;
-    this.applyEdit((map) => {
-      const oldText = getNode(map, nodeId).text;
-      const text = canonicalNodeText(oldText === "" ? line : `${oldText}\n${line}`);
-      return setNodeText(map, { nodeId, text });
-    });
+    const edit = withAppendedLine(nodeId, line);
+    this.applyEdit(edit, this.deps.rebaseNewNodeOrigin?.(edit));
     this.deps.scheduleFrame();
   }
 

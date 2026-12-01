@@ -61,9 +61,22 @@ describe("LinkBubble", () => {
 
     expect(buttons().map((button) => button.textContent)).toEqual(["the note", "https://a.com"]);
     expect(buttons().map((button) => button.getAttribute("aria-label"))).toEqual([
-      "Open link: the note",
+      "Open link: the note (Note)",
       "Open link: https://a.com",
     ]);
+  });
+
+  it("names the destination of a single link in the title and the accessible name", () => {
+    bubble.show(anchor, [WIKI], () => {});
+
+    expect(buttons()[0]?.title).toBe("Note");
+    expect(buttons()[0]?.getAttribute("aria-label")).toBe("Open link: Note");
+  });
+
+  it("puts the wiki target or the address of each link into its button title", () => {
+    bubble.show(anchor, [WIKI, EXTERNAL], () => {});
+
+    expect(buttons().map((button) => button.title)).toEqual(["Note", "https://a.com"]);
   });
 
   it("replaces the previous buttons when shown again", () => {

@@ -26,8 +26,8 @@ describe("openNodeLink", () => {
     expect(deps.openLinkText).not.toHaveBeenCalled();
   });
 
-  it.each(["javascript:alert(1)", "JavaScript:alert(1)", " data:text/html,x", "vbscript:x"])(
-    "refuses to open the unsafe address %s",
+  it.each(["javascript:alert(1)", "JavaScript:alert(1)", " data:text/html,x", "vbscript:x", "file:///etc/passwd", "blob:https://a.com/1", "app://x"])(
+    "refuses to open the address %s that is not on the allowlist",
     (url) => {
       const { deps, open } = setup();
 
@@ -37,4 +37,12 @@ describe("openNodeLink", () => {
       expect(deps.openLinkText).not.toHaveBeenCalled();
     },
   );
+
+  it.each(["mailto:a@b.co", "tel:+123", "obsidian://open?vault=x", "HTTP://A.COM"])("opens the allowed address %s", (url) => {
+    const { deps, open } = setup();
+
+    open({ kind: "external", url, label: url });
+
+    expect(deps.openExternal).toHaveBeenCalledExactlyOnceWith(url);
+  });
 });

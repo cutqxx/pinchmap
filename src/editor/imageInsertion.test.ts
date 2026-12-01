@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import { buildMindMap, withoutBranch } from "../model";
 import type { MindMap, NodeId } from "../model";
@@ -27,16 +27,17 @@ const MAP = buildMindMap([
   { id: "b", text: "B", parentId: "a" },
 ]);
 const AT: TextRange = { start: 1, end: 1 };
+const SESSION = 7;
 const SAVE_FAILED = "Could not save the image";
 
 let epoch: number;
 let map: MindMap;
-let editing: { nodeId: NodeId; draft: string } | null;
+let editing: { sessionId: number; nodeId: NodeId; draft: string } | null;
 let pendingSaves: Deferred<string>[];
 let savedFiles: AttachmentFile[];
 let saveAttachment: Mock<(file: AttachmentFile) => Promise<string>>;
 let notify: Mock<(message: string) => void>;
-let insertIntoDraft: Mock<(nodeId: NodeId, text: string, at: TextRange) => boolean>;
+let insertIntoDraft: Mock<(sessionId: number, text: string, at: TextRange) => boolean>;
 let appendToNodeText: Mock<(nodeId: NodeId, line: string) => void>;
 let insertion: ImageInsertion;
 
@@ -52,7 +53,6 @@ function createInsertion(host: TestHost): ImageInsertion {
     host,
     mapEpoch: () => epoch,
     getMap: () => map,
-    isEditing: (nodeId) => editing?.nodeId === nodeId,
     insertIntoDraft,
     appendToNodeText,
     labels: { saveFailed: SAVE_FAILED },
@@ -62,7 +62,7 @@ function createInsertion(host: TestHost): ImageInsertion {
 beforeEach(() => {
   epoch = 1;
   map = MAP;
-  editing = { nodeId: "a", draft: "A" };
+  editing = { sessionId: SESSION, nodeId: "a", draft: "A" };
   pendingSaves = [];
   savedFiles = [];
   saveAttachment = vi.fn((file: AttachmentFile) => {
@@ -72,13 +72,19 @@ beforeEach(() => {
     return save.promise;
   });
   notify = vi.fn();
-  insertIntoDraft = vi.fn((nodeId: NodeId, text: string, at: TextRange) => {
-    if (editing?.nodeId !== nodeId) return false;
+  insertIntoDraft = vi.fn((sessionId: number, text: string, at: TextRange) => {
+    if (editing?.sessionId !== sessionId) return false;
     editing.draft = editing.draft.slice(0, at.start) + text + editing.draft.slice(at.end);
     return true;
   });
   appendToNodeText = vi.fn();
   insertion = createInsertion({ saveAttachment, notify });
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 function image(name: string, type: string, bytes = 1): PastedImage {
@@ -98,7 +104,7 @@ async function resolveSave(index: number, link: string): Promise<void> {
 
 describe("ImageInsertion.insertPasted", () => {
   it("saves the pasted image as an unnamed attachment with its extension and bytes", async () => {
-    const done = insertion.insertPasted("a", [image("", "image/png", 3)], AT);
+    const done = insertion.insertPasted("a", [image("", "image/png", 3)], AT, SESSION);
     await resolveSave(0, "![[Pasted image.png]]");
     await done;
 
@@ -109,26 +115,26 @@ describe("ImageInsertion.insertPasted", () => {
   });
 
   it("puts the link into the draft at the cursor position of the paste", async () => {
-    const done = insertion.insertPasted("a", [image("x.png", "image/png")], AT);
+    const done = insertion.insertPasted("a", [image("x.png", "image/png")], AT, SESSION);
     await resolveSave(0, "![[x.png]]");
     await done;
 
-    expect(insertIntoDraft).toHaveBeenCalledExactlyOnceWith("a", "![[x.png]]", AT);
+    expect(insertIntoDraft).toHaveBeenCalledExactlyOnceWith(SESSION, "![[x.png]]", AT);
     expect(appendToNodeText).not.toHaveBeenCalled();
   });
 
   it("saves every image in clipboard order and inserts one link per line in that order", async () => {
-    const done = insertion.insertPasted("a", [image("one.png", "image/png"), image("two.jpg", "image/jpeg")], AT);
+    const done = insertion.insertPasted("a", [image("one.png", "image/png"), image("two.jpg", "image/jpeg")], AT, SESSION);
     await resolveSave(0, "![[one.png]]");
     expect(savedFiles.map((file) => file.extension)).toEqual(["png", "jpg"]);
     await resolveSave(1, "![[two.jpg]]");
     await done;
 
-    expect(insertIntoDraft).toHaveBeenCalledExactlyOnceWith("a", "![[one.png]]\n![[two.jpg]]", AT);
+    expect(insertIntoDraft).toHaveBeenCalledExactlyOnceWith(SESSION, "![[one.png]]\n![[two.jpg]]", AT);
   });
 
   it("shows the reason when saving fails and leaves the text alone", async () => {
-    const done = insertion.insertPasted("a", [image("x.png", "image/png")], AT);
+    const done = insertion.insertPasted("a", [image("x.png", "image/png")], AT, SESSION);
     await settle();
     pendingSaves[0]?.reject(new Error("disk full"));
     await done;
@@ -140,7 +146,7 @@ describe("ImageInsertion.insertPasted", () => {
   });
 
   it("inserts nothing when a later image fails, keeping the files already saved", async () => {
-    const done = insertion.insertPasted("a", [image("one.png", "image/png"), image("two.png", "image/png")], AT);
+    const done = insertion.insertPasted("a", [image("one.png", "image/png"), image("two.png", "image/png")], AT, SESSION);
     await resolveSave(0, "![[one.png]]");
     pendingSaves[1]?.reject("no space");
     await done;
@@ -154,27 +160,79 @@ describe("ImageInsertion.insertPasted", () => {
   it("reports a clipboard image that cannot be read like a failed save", async () => {
     const unreadable: PastedImage = { name: "x.png", type: "image/png", arrayBuffer: () => Promise.reject(new Error("gone")) };
 
-    await insertion.insertPasted("a", [unreadable], AT);
+    await insertion.insertPasted("a", [unreadable], AT, SESSION);
 
     expect(saveAttachment).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledExactlyOnceWith(`${SAVE_FAILED}: gone`);
   });
 
   it("appends the link to the end of the node text when the input ended before the save finished", async () => {
-    const done = insertion.insertPasted("a", [image("x.png", "image/png")], AT);
+    const done = insertion.insertPasted("a", [image("x.png", "image/png")], AT, SESSION);
     await settle();
     editing = null;
     await resolveSave(0, "![[x.png]]");
     await done;
 
     expect(appendToNodeText).toHaveBeenCalledExactlyOnceWith("a", "![[x.png]]");
-    expect(insertIntoDraft).not.toHaveBeenCalledWith("a", expect.anything(), expect.anything());
+    expect(editing).toBeNull();
+  });
+
+  it("appends to the end of the node instead of the old cursor when a later input of the same node is open", async () => {
+    const done = insertion.insertPasted("a", [image("x.png", "image/png")], AT, SESSION);
+    await settle();
+    editing = { sessionId: SESSION + 1, nodeId: "a", draft: "A typed again" };
+    await resolveSave(0, "![[x.png]]");
+    await done;
+
+    expect(editing.draft).toBe("A typed again");
+    expect(appendToNodeText).toHaveBeenCalledExactlyOnceWith("a", "![[x.png]]");
+  });
+
+  it("knows a node is awaiting a pasted image until its save settles", async () => {
+    const done = insertion.insertPasted("a", [image("x.png", "image/png")], AT, SESSION);
+    await settle();
+    expect(insertion.isSavingPasteFor("a")).toBe(true);
+    expect(insertion.isSavingPasteFor("b")).toBe(false);
+
+    await resolveSave(0, "![[x.png]]");
+    await done;
+
+    expect(insertion.isSavingPasteFor("a")).toBe(false);
+  });
+
+  it("stops awaiting the image when its save fails", async () => {
+    const done = insertion.insertPasted("a", [image("x.png", "image/png")], AT, SESSION);
+    await settle();
+    pendingSaves[0]?.reject(new Error("disk full"));
+    await done;
+
+    expect(insertion.isSavingPasteFor("a")).toBe(false);
+  });
+
+  it("logs the failure with its cause for the developer console", async () => {
+    const failure = new Error("disk full");
+    const done = insertion.insertPasted("a", [image("x.png", "image/png")], AT, SESSION);
+    await settle();
+    pendingSaves[0]?.reject(failure);
+    await done;
+
+    expect(console.error).toHaveBeenCalledExactlyOnceWith("Pinchmap: image insertion failed", failure);
+  });
+
+  it("names the saved file left unlinked when its node is gone", async () => {
+    const done = insertion.insertPasted("b", [image("x.png", "image/png")], AT, SESSION);
+    await settle();
+    map = withoutBranch(MAP, "b");
+    await resolveSave(0, "![[x.png]]");
+    await done;
+
+    expect(console.warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("![[x.png]]"));
   });
 
   it("appends to its own node and leaves the draft of another node being edited untouched", async () => {
-    const done = insertion.insertPasted("a", [image("x.png", "image/png"), image("y.png", "image/png")], AT);
+    const done = insertion.insertPasted("a", [image("x.png", "image/png"), image("y.png", "image/png")], AT, SESSION);
     await settle();
-    editing = { nodeId: "b", draft: "B draft" };
+    editing = { sessionId: SESSION + 1, nodeId: "b", draft: "B draft" };
     await resolveSave(0, "![[x.png]]");
     await resolveSave(1, "![[y.png]]");
     await done;
@@ -184,7 +242,7 @@ describe("ImageInsertion.insertPasted", () => {
   });
 
   it("inserts the link nowhere when the node was deleted while saving, and keeps the file", async () => {
-    const done = insertion.insertPasted("b", [image("x.png", "image/png")], AT);
+    const done = insertion.insertPasted("b", [image("x.png", "image/png")], AT, SESSION);
     await settle();
     map = withoutBranch(MAP, "b");
     await resolveSave(0, "![[x.png]]");
@@ -197,7 +255,7 @@ describe("ImageInsertion.insertPasted", () => {
   });
 
   it("inserts the link nowhere when the map was reloaded or closed while saving, and keeps the file", async () => {
-    const done = insertion.insertPasted("a", [image("x.png", "image/png")], AT);
+    const done = insertion.insertPasted("a", [image("x.png", "image/png")], AT, SESSION);
     await settle();
     epoch = 2;
     await resolveSave(0, "![[x.png]]");
@@ -209,7 +267,7 @@ describe("ImageInsertion.insertPasted", () => {
   });
 
   it("checks the map only after the last save, so a reload between two saves still blocks the insert", async () => {
-    const done = insertion.insertPasted("a", [image("one.png", "image/png"), image("two.png", "image/png")], AT);
+    const done = insertion.insertPasted("a", [image("one.png", "image/png"), image("two.png", "image/png")], AT, SESSION);
     await resolveSave(0, "![[one.png]]");
     epoch = 2;
     await resolveSave(1, "![[two.png]]");
@@ -222,7 +280,7 @@ describe("ImageInsertion.insertPasted", () => {
   it("does nothing when the host cannot save attachments", async () => {
     insertion = createInsertion({ notify });
 
-    await insertion.insertPasted("a", [image("x.png", "image/png")], AT);
+    await insertion.insertPasted("a", [image("x.png", "image/png")], AT, SESSION);
 
     expect(insertIntoDraft).not.toHaveBeenCalled();
     expect(appendToNodeText).not.toHaveBeenCalled();
@@ -312,6 +370,7 @@ describe("ImageInsertion.insertFromMenu", () => {
     await done;
 
     expect(appendToNodeText).not.toHaveBeenCalled();
+    expect(console.warn).not.toHaveBeenCalled();
   });
 
   it("keeps the saved file and appends nothing when the node was deleted while saving", async () => {
@@ -325,6 +384,7 @@ describe("ImageInsertion.insertFromMenu", () => {
     expect(saveAttachment).toHaveBeenCalledTimes(1);
     expect(appendToNodeText).not.toHaveBeenCalled();
     expect(notify).not.toHaveBeenCalled();
+    expect(console.warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("![[photo.png]]"));
   });
 
   it("keeps the saved file and appends nothing when the map was reloaded while saving", async () => {

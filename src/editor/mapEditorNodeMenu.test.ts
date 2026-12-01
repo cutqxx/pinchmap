@@ -400,8 +400,12 @@ function deferred<T>(): Deferred<T> {
   return { promise, resolve, reject };
 }
 
+/** Captured before the fake timers of each test replace setTimeout. */
+const realSetTimeout = globalThis.setTimeout;
+
+/** Lets every queued promise callback run: a real macrotask runs only after the microtask queue is empty. */
 async function settle(): Promise<void> {
-  for (let i = 0; i < 10; i++) await Promise.resolve();
+  await new Promise<void>((resolve) => realSetTimeout(resolve, 0));
 }
 
 interface ImageHost extends FakeHost {
@@ -583,7 +587,9 @@ describe("MapEditor node menu add-image item", () => {
     expect(imageHost.onMapChanged).not.toHaveBeenCalled();
   });
 
-  it("keeps the saved file and inserts no link when the node was deleted while saving", async () => {
+  // Wiring check: ImageInsertion's own target check is proven in imageInsertion.test.ts;
+  // here NodeEdits would also refuse a missing node, so this only shows nothing lands end to end.
+  it("ends up with no link anywhere and one saved file when the node was deleted while saving", async () => {
     recreateEditorWith({});
     openMap(SAMPLE);
     chooseImageSource("С устройства");

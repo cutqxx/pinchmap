@@ -66,10 +66,22 @@ function createButton(
   const button = doc.createElement("button");
   button.type = "button";
   button.className = BUTTON_CLASS;
+  const destination = destinationOf(link);
   button.textContent = isOneOfMany ? link.label : labels.open;
-  if (isOneOfMany) button.setAttribute("aria-label", `${labels.open}: ${link.label}`);
+  button.title = destination;
+  button.setAttribute("aria-label", `${labels.open}: ${accessibleTarget(isOneOfMany, link.label, destination)}`);
   button.addEventListener("click", () => onOpen(link));
   return button;
+}
+
+function destinationOf(link: NodeLink): string {
+  return link.kind === "wiki" ? link.target : link.url;
+}
+
+/** The accessible name keeps the visible link text and adds where the link goes when that differs. */
+function accessibleTarget(isOneOfMany: boolean, label: string, destination: string): string {
+  if (!isOneOfMany || label === destination) return destination;
+  return `${label} (${destination})`;
 }
 
 /** Centred under the anchor; above it when there is no room below; always inside the window. */

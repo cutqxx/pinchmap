@@ -88,3 +88,9 @@ describe("t saveFailed", () => {
     expect(t("saveFailed", "en")).toBe("Pinchmap: the map could not be saved. Your changes are kept and saving is retried.");
   });
 });
+
+describe("t linkBubbleOpen", () => {
+  it("returns the open-link label in both languages", () => {
+    expect([t("linkBubbleOpen", "en"), t("linkBubbleOpen", "ru")]).toEqual(["Open link", "Открыть ссылку"]);
+  });
+});

@@ -1,10 +1,11 @@
 import type { LayoutResult, Point, Rect, Size } from "../layout";
-import { effectiveColor, listHiddenNodeIds } from "../model";
+import { effectiveColor, linksOf, listHiddenNodeIds } from "../model";
 import type { MapNode, MindMap, NodeColor, NodeId } from "../model";
 import type { Camera } from "../viewport";
 import { DEFAULT_COLLAPSE_TOGGLE_LABELS, syncCollapseToggle } from "./collapseToggle";
 import type { CollapseToggleLabels } from "./collapseToggle";
 import { edgePath } from "./edgePath";
+import { createLinkIcon } from "./linkIcon";
 import { NodeContentView } from "./nodeContentView";
 import type { RenderNodeContent } from "./nodeContentView";
 
@@ -33,6 +34,7 @@ const ADD_BUTTON_CLASS = "pinchmap-add-button";
 const ADD_BUTTON_KINDS = ["add-child", "add-sibling"] as const;
 
 const NODE_TEXT_CLASS = "pinchmap-node-text";
+const LINK_ICON_CLASS = "pinchmap-link-icon";
 
 const COLOR_ATTRIBUTE = "data-pinchmap-color";
 
@@ -57,6 +59,7 @@ export class MapRenderer {
   private readonly edgeElements = new Map<NodeId, SVGPathElement>();
   private readonly sizes = new Map<NodeId, Size>();
   private readonly dirtyIds = new Set<NodeId>();
+  private readonly linkPresence = new Map<NodeId, { text: string; hasLinks: boolean }>();
 
   private readonly labels: AddButtonLabels;
   private readonly toggleLabels: CollapseToggleLabels;
@@ -170,6 +173,7 @@ export class MapRenderer {
       this.sizes.delete(id);
       this.dirtyIds.delete(id);
       this.contentView.forget(id);
+      this.linkPresence.delete(id);
     }
   }
 
@@ -178,6 +182,7 @@ export class MapRenderer {
     const isEditing = ui.editing?.nodeId === node.id;
     if (this.syncNodeText(element, node, ui)) this.dirtyIds.add(node.id);
     element.classList.toggle("is-editing", isEditing);
+    this.syncLinkIcon(element, node, !isEditing);
     element.classList.toggle("is-root", node.parentId === null);
     const isSelected = ui.selectedIds.has(node.id);
     element.classList.toggle("is-selected", isSelected);
@@ -191,6 +196,33 @@ export class MapRenderer {
     if (textElement === null) return false;
     if (ui.editing?.nodeId !== node.id) return this.contentView.show(textElement, node.id, node.text);
     return this.contentView.showPlain(textElement, node.id, withTrailingLineVisible(ui.editing.draftText));
+  }
+
+  /** The icon sits outside the text flow, so showing or hiding it never changes the node size. */
+  private syncLinkIcon(element: HTMLElement, node: MapNode, isAllowed: boolean): void {
+    const shouldShow = isAllowed && this.hasLinks(node);
+    element.classList.toggle("has-link", shouldShow);
+    const existing = element.querySelector(`.${LINK_ICON_CLASS}`);
+    if (shouldShow === (existing !== null)) return;
+    if (!shouldShow) return existing?.remove();
+    element.querySelector(`.${NODE_TEXT_CLASS}`)?.after(this.createLinkIconElement());
+  }
+
+  private hasLinks(node: MapNode): boolean {
+    const cached = this.linkPresence.get(node.id);
+    if (cached !== undefined && cached.text === node.text) return cached.hasLinks;
+    const hasLinks = linksOf(node.text).length > 0;
+    this.linkPresence.set(node.id, { text: node.text, hasLinks });
+    return hasLinks;
+  }
+
+  private createLinkIconElement(): HTMLElement {
+    const doc = this.canvasElement.ownerDocument;
+    const icon = doc.createElement("span");
+    icon.className = LINK_ICON_CLASS;
+    icon.setAttribute("aria-hidden", "true");
+    icon.appendChild(createLinkIcon(doc));
+    return icon;
   }
 
   private syncColor(id: NodeId, color: NodeColor | undefined): void {

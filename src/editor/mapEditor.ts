@@ -12,7 +12,7 @@ import type { HitTarget, Intent, ScreenPoint } from "../input";
 import { clearPositionsOfReparentedNodes } from "../commands";
 import { computeLayout } from "../layout";
 import type { LayoutResult, Size } from "../layout";
-import type { MindMap, NodeId } from "../model";
+import type { MindMap, NodeId, NodeLink } from "../model";
 import { MapRenderer } from "../render";
 import type { AddButtonLabels, RenderNodeContent, RenderUi } from "../render";
 import { CameraController, isCameraIntent } from "./cameraController";
@@ -22,6 +22,9 @@ import { MarqueeSelection } from "./marqueeSelection";
 import { DEFAULT_NODE_MENU_LABELS, NodeMenu } from "./nodeMenu";
 import type { NodeMenuLabels } from "./nodeMenu";
 import { NodeDrag, isNodeDragIntent } from "./nodeDrag";
+import { createLinkBubble } from "./linkBubble";
+import type { LinkBubbleLabels } from "./linkBubble";
+import { LinkBubbleController } from "./linkBubbleController";
 import { KeyboardAssist } from "./keyboardAssist";
 import { navigate } from "./navigation";
 import type { NavigationDirection } from "./navigation";
@@ -42,6 +45,7 @@ export interface MapHost {
   showMenu(items: readonly MenuItem[], at: ScreenPoint): MenuHandle | void;
   onTextEditEnded(): void;
   notify(message: string): void;
+  openLink?(link: NodeLink): void;
 }
 
 export interface MapEditorOptions {
@@ -57,9 +61,11 @@ export interface MapEditorOptions {
   readonly longPressSeconds?: number;
   readonly clipboard?: BranchClipboard;
   readonly renderNodeContent?: RenderNodeContent;
+  readonly linkBubbleLabels?: LinkBubbleLabels;
 }
 
 const MILLISECONDS_PER_SECOND = 1000;
+const DEFAULT_LINK_BUBBLE_LABELS: LinkBubbleLabels = { open: "Open link" };
 
 export class MapEditor {
   private readonly renderer: MapRenderer;
@@ -71,6 +77,7 @@ export class MapEditor {
   private readonly emptySpaceMenu: EmptySpaceMenu;
   private readonly nodeMenu: NodeMenu;
   private readonly nodeDrag: NodeDrag;
+  private readonly linkBubble: LinkBubbleController;
   private readonly marqueeSelection: MarqueeSelection;
   private readonly host: MapHost;
   private readonly requestFrame: (callback: () => void) => void;
@@ -98,6 +105,7 @@ export class MapEditor {
     longPressSeconds,
     clipboard,
     renderNodeContent,
+    linkBubbleLabels,
   }: MapEditorOptions) {
     const view = container.ownerDocument.defaultView;
     this.host = host;
@@ -130,6 +138,7 @@ export class MapEditor {
     this.nodeMenu = this.createNodeMenu(nodeMenuLabels ?? DEFAULT_NODE_MENU_LABELS);
     this.nodeDrag = this.createNodeDrag();
     this.marqueeSelection = this.createMarqueeSelection();
+    this.linkBubble = this.createLinkBubble(container, linkBubbleLabels ?? DEFAULT_LINK_BUBBLE_LABELS);
     this.detachInput = this.attachInput(this.renderer.canvasElement);
     this.resizeObserver = new ResizeObserver(() => this.scheduleFrame());
     this.resizeObserver.observe(container);
@@ -246,6 +255,7 @@ export class MapEditor {
     this.camera.destroy();
     this.resizeObserver.disconnect();
     this.keyboardAssist.destroy();
+    this.linkBubble.destroy();
     this.detachInput.forEach((detach) => detach());
     this.renderer.destroy();
   }
@@ -362,6 +372,17 @@ export class MapEditor {
     });
   }
 
+  private createLinkBubble(container: HTMLElement, labels: LinkBubbleLabels): LinkBubbleController {
+    const bubble = createLinkBubble(container.ownerDocument, container, labels, () => this.renderer.focusCanvas());
+    return new LinkBubbleController({
+      bubble,
+      getMap: () => this.nodeEdits.getDisplayMap(),
+      getNodeElement: (nodeId) => this.renderer.getNodeElement(nodeId) ?? null,
+      openLink: (link) => this.host.openLink?.(link),
+      focusCanvas: () => this.renderer.focusCanvas(),
+    });
+  }
+
   private deleteNodeAndFocusCanvas(nodeId: NodeId): void {
     this.nodeEdits.deleteNode(nodeId);
     this.renderer.focusCanvas();
@@ -384,6 +405,7 @@ export class MapEditor {
 
   private handleIntent(intent: Intent): void {
     if (this.isDestroyed) return;
+    if (intent.type !== "tap") this.linkBubble.close();
     if (isCameraIntent(intent)) {
       this.camera.handle(intent);
       return;
@@ -393,7 +415,7 @@ export class MapEditor {
     this.commitPendingEdit();
     switch (intent.type) {
       case "tap":
-        return this.handleTap(intent.target, intent.isAdditive === true);
+        return this.handleUserTap(intent.target, intent.isAdditive === true);
       case "doubleTap":
         return this.handleDoubleTap(intent.target, intent.point);
       case "longPress":
@@ -463,6 +485,11 @@ export class MapEditor {
     if (!this.selection.isMultiple) action();
   }
 
+  private handleUserTap(target: HitTarget, isAdditive: boolean): void {
+    this.handleTap(target, isAdditive);
+    this.linkBubble.onNodeTap(target.kind === "node" ? target.nodeId : null, isAdditive);
+  }
+
   private handleTap(target: HitTarget, isAdditive = false): void {
     switch (target.kind) {
       case "node":
@@ -517,6 +544,7 @@ export class MapEditor {
 
   private renderFrame(): void {
     const displayMap = this.nodeEdits.getDisplayMap();
+    this.linkBubble.sync(displayMap);
     this.renderer.syncContent(displayMap, this.currentRenderUi());
     this.sizes = this.renderer.measure();
     this.layout = computeLayout(displayMap, this.sizes);

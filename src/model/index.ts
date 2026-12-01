@@ -39,3 +39,5 @@ export { NODE_COLORS, effectiveColor, readColor, withColor } from "./color";
 export type { BranchDraft } from "./branchDraft";
 export type { BranchPlacement } from "./branchGraft";
 export { withBranchesAttached } from "./branchGraft";
+export type { NodeEmbed, NodeLink } from "./nodeLinks";
+export { embedsOf, isOpenableUrl, linksOf } from "./nodeLinks";

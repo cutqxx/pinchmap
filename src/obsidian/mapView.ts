@@ -1,7 +1,7 @@
 import { Notice, TextFileView } from "obsidian";
 import type { TAbstractFile, TFile, WorkspaceLeaf } from "obsidian";
 import { MapEditor } from "../editor";
-import type { MindMap } from "../model";
+import type { MindMap, NodeLink } from "../model";
 import { parseMapFile, serializeMapFile } from "../format";
 import type { ParsedMapFile } from "../format";
 import { createDebouncedSave } from "./autosave";
@@ -12,6 +12,7 @@ import { registerViewZoomHotkeys } from "./viewZoomHotkeys";
 import { registerViewBranchHotkeys } from "./viewBranchHotkeys";
 import { createBranchClipboard, textClipboardOf } from "./branchClipboard";
 import { createNodeContentRenderer } from "./nodeContentRenderer";
+import { openNodeLink } from "./openNodeLink";
 import { t } from "./i18n";
 
 export const MAP_VIEW_TYPE = "pinchmap-view";
@@ -74,6 +75,7 @@ export class MapView extends TextFileView {
       longPressSeconds,
       clipboard: createBranchClipboard(textClipboardOf(this.contentEl.ownerDocument.defaultView ?? window)),
       renderNodeContent: this.nodeContent.render,
+      linkBubbleLabels: { open: t("linkBubbleOpen") },
       labels: { addChild: t("addChild"), addSibling: t("addSibling"), collapse: t("collapse"), expand: t("expand") },
       host: {
         onMapChanged: () => this.autosave.schedule(),
@@ -81,6 +83,7 @@ export class MapView extends TextFileView {
         onTextEditEnded: () => this.externalChanges.resumeAfterTextEdit(),
         showMenu: showObsidianMenu,
         notify: this.notify,
+        openLink: (link) => this.openLink(link),
       },
     });
     this.redoAction = this.addHistoryAction("redo-2", t("redo"), () => this.editor.redo());
@@ -150,6 +153,14 @@ export class MapView extends TextFileView {
     this.editor.commitPendingEdit();
     await this.autosave.flush();
     await super.onUnloadFile(file);
+  }
+
+  private openLink(link: NodeLink): void {
+    openNodeLink(link, {
+      openLinkText: (target, sourcePath, newLeaf) => void this.app.workspace.openLinkText(target, sourcePath, newLeaf),
+      openExternal: (url) => void window.open(url, "_blank"),
+      sourcePath: this.file?.path ?? "",
+    });
   }
 
   private registerAppBackgroundListeners(): void {

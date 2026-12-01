@@ -217,7 +217,7 @@ export interface AttachmentFile { name: string | null; extension: string; data: 
 - `editor/mapEditor.ts`: поле `mapEpoch` (число), увеличивается и в `loadMap`, и в `reloadMap`; метод `getMapEpoch()` отдаётся в `ImageInsertion`; в `beginEditing` передаётся `onPasteImages`, но только если у хоста есть `saveAttachment`.
 - `editor/index.ts`: экспорт `AttachmentFile`, `MapHost.saveAttachment?`.
 - `obsidian/pastedImageName.ts` (чистый): `pastedImageName(now: Date, extension: string): string` → `Pasted image ГГГГММДДЧЧММСС.<extension>` (локальное время, нули слева).
-- `obsidian/attachmentSaver.ts` (чистый, без импорта `obsidian`): `createAttachmentSaver(deps: { getAvailablePath: (filename: string, sourcePath: string) => Promise<string>; createBinary: (path: string, data: ArrayBuffer) => Promise<{ path: string; extension: string }>; linkTextFor: (file: { path: string; extension: string }, sourcePath: string) => string; sourcePath: () => string; now: () => Date }): (file: AttachmentFile) => Promise<string>`. Имя: `file.name ?? pastedImageName(now(), file.extension)`. Результат: ссылка, гарантированно с префиксом `!`.
+- `obsidian/attachmentSaver.ts` (чистый, без импорта `obsidian`): `createAttachmentSaver(deps: { getAvailablePath: (filename: string, sourcePath: string) => Promise<string>; createBinary: (path: string, data: ArrayBuffer) => Promise<{ path: string; extension: string }>; linkTextFor: (file: { path: string; extension: string }, sourcePath: string) => string; sourcePath: () => string; now: () => Date }): (file: AttachmentFile) => Promise<string>`. Имя: если `file.name` задано — собственное имя файла, в котором `# ^ [ ] | \ / : * ? " < >` заменены на `-`, с добавленным `.<extension>`, если имя им не заканчивается; если от имени после этого не осталось ничего, кроме точек, пробелов и расширения, или `file.name === null` — `pastedImageName(now(), file.extension)`. Результат: ссылка, гарантированно с префиксом `!`.
 - `obsidian/mapView.ts`: `host.saveAttachment = createAttachmentSaver({ getAvailablePath: (n, s) => this.app.fileManager.getAvailablePathForAttachment(n, s), createBinary: (p, d) => this.app.vault.createBinary(p, d), linkTextFor: (f, s) => this.app.fileManager.generateMarkdownLink(f, s), … })`; уведомление об ошибке — через `host.notify`.
 - `i18n.ts` (en и ru): `attachmentSaveFailed` («Could not save the image» / «Не удалось сохранить картинку»).
 - `manifest.json`: `minAppVersion` → `1.5.7`; `versions.json`: запись `"0.2.3": "1.5.7"`.
@@ -328,6 +328,9 @@ export interface AttachmentFile { name: string | null; extension: string; data: 
 - Регулярное выражение огороженного блока кода общее с `format/codeLines.ts`; правила закрывающего ограждения по CommonMark.
 - Многострочный встроенный код (обратные кавычки через перенос строки) в сканере ссылок.
 - Не-картинка, выбранная на устройстве, молча отбрасывается — возможно, нужно уведомление.
+- ОТКРЫТЫЙ РИСК, нужна ручная проверка в Obsidian, прежде чем говорить пользователям, что это работает: «Добавить картинку» делает ноду многострочной, а формат держит `^id` на ПЕРВОЙ строке пункта. Obsidian может узнавать идентификатор блока только в конце последней строки пункта, тогда `[[карта#^id]]` перестанет находиться, а сам идентификатор будет виден в режиме чтения. Если ручная проверка из `docs/manual-testing.md` не пройдёт — планировать изменение формата (идентификатор на последней строке, с миграцией) отдельной задачей Bee.
+- Уведомление (Notice) о сохранённых, но не вставленных ссылкой файлах: сейчас об этом пишет только `console.warn`.
+- Экранированные кавычки и вложенные скобки внутри заголовка Markdown-ссылки (`[a](x.md "a \" b")`, `(a (b))`) по-прежнему не распознаются.
 
 ## Escalation Log
 

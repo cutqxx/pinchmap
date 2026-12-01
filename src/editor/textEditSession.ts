@@ -74,7 +74,8 @@ export function beginTextEdit(options: TextEditOptions): TextEditSession {
   };
   const appendLine = (line: string): void => {
     const { selectionStart, selectionEnd } = textarea;
-    textarea.value = textarea.value === "" ? line : `${textarea.value}\n${line}`;
+    const existing = textarea.value.trimEnd();
+    textarea.value = existing === "" ? line : `${existing}\n${line}`;
     textarea.setSelectionRange(selectionStart, selectionEnd);
     onDraftChanged(readDraft());
   };

@@ -373,9 +373,12 @@
 }
 
 .pinchmap-link-bubble-button {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
   min-width: 44px;
   min-height: 44px;
-  padding: 0 var(--size-4-3, 12px);
+  padding: var(--size-4-1, 4px) var(--size-4-3, 12px);
   overflow: hidden;
   border: none;
   background: transparent;
@@ -384,6 +387,18 @@
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.pinchmap-link-bubble-label,
+.pinchmap-link-bubble-destination {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pinchmap-link-bubble-destination {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller, 12px);
 }
 
 .pinchmap-link-bubble-button:hover {

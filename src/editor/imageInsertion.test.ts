@@ -229,6 +229,28 @@ describe("ImageInsertion.insertPasted", () => {
     expect(console.warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("![[x.png]]"));
   });
 
+  it("names the files already saved as unlinked when a later image of the same paste fails", async () => {
+    const done = insertion.insertPasted("a", [image("x.png", "image/png"), image("y.png", "image/png")], AT, SESSION);
+    await resolveSave(0, "![[x.png]]");
+    await settle();
+    pendingSaves[1]?.reject(new Error("disk full"));
+    await done;
+
+    expect(console.warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("![[x.png]]"));
+    expect(notify).toHaveBeenCalledExactlyOnceWith(`${SAVE_FAILED}: disk full`);
+    expect(insertIntoDraft).not.toHaveBeenCalled();
+    expect(appendToNodeText).not.toHaveBeenCalled();
+  });
+
+  it("does not warn about unlinked files when the first image is the one that fails", async () => {
+    const done = insertion.insertPasted("a", [image("x.png", "image/png")], AT, SESSION);
+    await settle();
+    pendingSaves[0]?.reject(new Error("disk full"));
+    await done;
+
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
   it("appends to its own node and leaves the draft of another node being edited untouched", async () => {
     const done = insertion.insertPasted("a", [image("x.png", "image/png"), image("y.png", "image/png")], AT, SESSION);
     await settle();

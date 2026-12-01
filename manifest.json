@@ -1,7 +1,7 @@
 {
 	"id": "pinchmap",
 	"name": "Pinchmap",
-	"version": "0.2.5",
+	"version": "0.2.6",
 	"minAppVersion": "1.5.7",
 	"description": "Mind maps stored as Markdown lists, with touch and mouse equally first-class.",
 	"author": "Pinchmap",

@@ -427,3 +427,110 @@ describe("MapEditor image link landing in a later input of the same node", () =>
     expect(textOf("a")).toBe("Hello world");
   });
 });
+
+function pressCtrlEnter(): void {
+  textarea().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }));
+  flushFrames();
+}
+
+/** Ids of the nodes on screen that are not in the sample map. */
+function newNodeIds(): string[] {
+  const ids = [...container.querySelectorAll<HTMLElement>(".pinchmap-node")].map((element) => element.dataset.nodeId ?? "");
+  return ids.filter((id) => !SAMPLE.nodes.has(id));
+}
+
+/**
+ * Chosen behaviour for a new node whose only content is an image still being saved: the node is kept
+ * (not dropped as empty) whatever ends its input, the link lands in that very node when the save
+ * finishes, and a failed save leaves the empty node in place with no link and a notice.
+ */
+describe("MapEditor new node waiting for its own pasted image", () => {
+  function startNewChildOfAWithPendingPaste(): string {
+    openMap(SAMPLE);
+    editor.beginEditingNode("a");
+    pressTab();
+    const newId = newNodeId();
+    paste({ files: [image("x.png", "image/png")] });
+    return newId;
+  }
+
+  it("creates the follow-up sibling on Ctrl+Enter and puts the link into the first new node", async () => {
+    const firstId = startNewChildOfAWithPendingPaste();
+
+    pressCtrlEnter();
+    const [secondId] = newNodeIds().filter((id) => id !== firstId);
+    await finishSave(0, "![[x.png]]");
+    expect(secondId).toBeDefined();
+    expect(textOf(firstId)).toBe("![[x.png]]");
+    pressEscape();
+
+    expect(editor.getMap().nodes.has(secondId ?? "")).toBe(false);
+    expect(textOf(firstId)).toBe("![[x.png]]");
+  });
+
+  it("keeps the node and its undo steps consistent when the follow-up is created", async () => {
+    const firstId = startNewChildOfAWithPendingPaste();
+    pressCtrlEnter();
+
+    await finishSave(0, "![[x.png]]");
+
+    expect(editor.getMap().nodes.has(firstId)).toBe(true);
+    expect(textOf("a")).toBe("Hello world");
+  });
+
+  it("drops the node on undo while its own paste is pending and only warns about the saved file", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const newId = startNewChildOfAWithPendingPaste();
+    pressEscape();
+    host.onMapChanged.mockClear();
+
+    editor.undo();
+    flushFrames();
+    expect(editor.getMap().nodes.has(newId)).toBe(false);
+    await finishSave(0, "![[x.png]]");
+
+    expect(editor.getMap().nodes.has(newId)).toBe(false);
+    expect(console.warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("![[x.png]]"));
+    expect(host.saveAttachment).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
+  });
+
+  it("puts the link nowhere when the map is reloaded while the new node is open with its paste pending", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    startNewChildOfAWithPendingPaste();
+    editor.reloadMap(SAMPLE);
+    flushFrames();
+    host.onMapChanged.mockClear();
+
+    await finishSave(0, "![[x.png]]");
+
+    expect(editor.getMap()).toBe(SAMPLE);
+    expect(host.onMapChanged).not.toHaveBeenCalled();
+    expect(container.querySelector("textarea")).toBeNull();
+    expect(console.warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("![[x.png]]"));
+    vi.restoreAllMocks();
+  });
+
+  it("leaves the empty new node in place with no link and shows a notice when the only image fails to save", async () => {
+    editor.destroy();
+    createEditor(true, "Could not save the image");
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    openMap(SAMPLE);
+    editor.beginEditingNode("a");
+    pressTab();
+    const newId = newNodeId();
+    paste({ files: [image("x.png", "image/png")] });
+    pressEscape();
+
+    await settle();
+    pendingSaves[0]?.reject(new Error("read-only"));
+    await settle();
+    flushFrames();
+
+    expect(editor.getMap().nodes.has(newId)).toBe(true);
+    expect(textOf(newId)).toBe("");
+    expect(host.notify).toHaveBeenCalledExactlyOnceWith("Could not save the image: read-only");
+    vi.restoreAllMocks();
+  });
+});
+

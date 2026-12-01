@@ -28,8 +28,13 @@ function showPlainText(textElement: HTMLElement, text: string, mustReplace: bool
   return true;
 }
 
-/** Rendered links only look like links: the node is the control, so Tab must not stop on them. */
-function takeLinksOutOfTabOrder(content: HTMLElement): void {
+/**
+ * Rendered links and tags only look interactive: the node is the control, so Tab must not stop in
+ * the content. `inert` covers anchors that appear later (embeds); tabindex is the fallback for
+ * the ones already there where `inert` is not supported.
+ */
+function makeContentInert(content: HTMLElement): void {
+  content.setAttribute("inert", "");
   content.querySelectorAll("a").forEach((anchor) => anchor.setAttribute("tabindex", "-1"));
 }
 
@@ -99,7 +104,7 @@ export class NodeContentView {
   private settleSuccess(textElement: HTMLElement, id: NodeId, token: number, content: HTMLElement): void {
     const state = this.currentPending(id, token);
     if (state === null) return;
-    takeLinksOutOfTabOrder(content);
+    makeContentInert(content);
     textElement.replaceChildren(content);
     this.states.set(id, { ...state, mode: "rich" });
     this.onSettled(id);

@@ -168,6 +168,10 @@ function pressKey(key: string, init: KeyboardEventInit = {}): void {
   flushFrames();
 }
 
+function firstLineOf(button: HTMLElement): string | null {
+  return button.querySelector(".pinchmap-link-bubble-label")?.textContent ?? null;
+}
+
 function textarea(): HTMLTextAreaElement | null {
   return container.querySelector("textarea");
 }
@@ -180,7 +184,7 @@ describe("link bubble opening", () => {
 
     expect(selectedIds()).toEqual(["one"]);
     expect(isBubbleOpen()).toBe(true);
-    expect(bubbleButtons().map((button) => button.textContent)).toEqual(["Open link"]);
+    expect(bubbleButtons().map(firstLineOf)).toEqual(["Open link"]);
   });
 
   it("opens on a mouse click as well", () => {
@@ -196,7 +200,7 @@ describe("link bubble opening", () => {
 
     tapOn(nodeElement("many"));
 
-    expect(bubbleButtons().map((button) => button.textContent)).toEqual(["docs", "Other#Part", "https://a.com"]);
+    expect(bubbleButtons().map(firstLineOf)).toEqual(["docs", "Other#Part", "https://a.com"]);
   });
 
   it("shows no bubble for a node without links or with an unsafe address only", () => {

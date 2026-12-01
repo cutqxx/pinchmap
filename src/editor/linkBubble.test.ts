@@ -37,6 +37,14 @@ function buttons(): HTMLButtonElement[] {
   return [...container.querySelectorAll<HTMLButtonElement>(".pinchmap-link-bubble-button")];
 }
 
+function firstLineOf(button: HTMLElement): string | null {
+  return button.querySelector(".pinchmap-link-bubble-label")?.textContent ?? null;
+}
+
+function destinationOf(button: HTMLElement): string | null {
+  return button.querySelector(".pinchmap-link-bubble-destination")?.textContent ?? null;
+}
+
 describe("LinkBubble", () => {
   it("is the last child of the container and starts closed", () => {
     expect(container.lastElementChild).toBe(bubbleElement());
@@ -53,13 +61,13 @@ describe("LinkBubble", () => {
     bubble.show(anchor, [WIKI], () => {});
 
     expect(bubble.isOpen()).toBe(true);
-    expect(buttons().map((button) => button.textContent)).toEqual(["Open link"]);
+    expect(buttons().map(firstLineOf)).toEqual(["Open link"]);
   });
 
   it("shows one button per link with the link text in text order", () => {
     bubble.show(anchor, [WIKI, EXTERNAL], () => {});
 
-    expect(buttons().map((button) => button.textContent)).toEqual(["the note", "https://a.com"]);
+    expect(buttons().map(firstLineOf)).toEqual(["the note", "https://a.com"]);
     expect(buttons().map((button) => button.getAttribute("aria-label"))).toEqual([
       "Open link: the note (Note)",
       "Open link: https://a.com",
@@ -150,5 +158,59 @@ describe("LinkBubble", () => {
     bubble.destroy();
 
     expect(bubbleElement()).toBeNull();
+  });
+});
+
+describe("LinkBubble visible destination", () => {
+  it("shows the note a wiki link opens as the second line of a single-link button", () => {
+    bubble.show(anchor, [WIKI], () => {});
+
+    expect(firstLineOf(buttons()[0] as HTMLElement)).toBe("Open link");
+    expect(destinationOf(buttons()[0] as HTMLElement)).toBe("Note");
+  });
+
+  it("shows the host of an external link without scheme", () => {
+    bubble.show(anchor, [EXTERNAL], () => {});
+
+    expect(destinationOf(buttons()[0] as HTMLElement)).toBe("a.com");
+  });
+
+  it("shows the host and the start of the path of a deep external link", () => {
+    const deep: NodeLink = { kind: "external", url: "https://docs.example.org/guide/intro?x=1", label: "docs" };
+    bubble.show(anchor, [deep], () => {});
+
+    expect(buttons()[0]?.textContent).toContain("docs.example.org/guide/intro");
+  });
+
+  it("truncates a very long address so the line stays short", () => {
+    const long: NodeLink = { kind: "external", url: `https://example.org/${"a".repeat(200)}`, label: "x" };
+    bubble.show(anchor, [long], () => {});
+
+    const shown = destinationOf(buttons()[0] as HTMLElement) ?? "";
+    expect(shown.length).toBeLessThanOrEqual(61);
+    expect(shown.startsWith("example.org/aaa")).toBe(true);
+    expect(shown.endsWith("\u2026")).toBe(true);
+  });
+
+  it("shows the real address under a label that pretends to be another one", () => {
+    const spoofed: NodeLink = { kind: "external", url: "https://evil.com", label: "https://bank.com" };
+    bubble.show(anchor, [spoofed, WIKI], () => {});
+
+    expect(buttons()[0]?.textContent).toContain("https://bank.com");
+    expect(buttons()[0]?.textContent).toContain("evil.com");
+    expect(destinationOf(buttons()[0] as HTMLElement)).toBe("evil.com");
+  });
+
+  it("shows the destination under every button when there are several links", () => {
+    bubble.show(anchor, [WIKI, EXTERNAL], () => {});
+
+    expect(buttons().map(destinationOf)).toEqual(["Note", "a.com"]);
+  });
+
+  it("shows mail and phone addresses as they are, without the scheme being cut off", () => {
+    const mail: NodeLink = { kind: "external", url: "mailto:me@x.org", label: "me" };
+    bubble.show(anchor, [mail], () => {});
+
+    expect(destinationOf(buttons()[0] as HTMLElement)).toBe("mailto:me@x.org");
   });
 });

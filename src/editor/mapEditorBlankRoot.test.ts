@@ -222,6 +222,18 @@ describe("MapEditor creating the first node of an empty map", () => {
     expect(selectedIds()).toHaveLength(1);
   });
 
+  it("gives a blank root left empty on an empty map no undo step and no change report", () => {
+    openMap(buildMindMap([]));
+
+    doubleTapOn(canvas());
+    typeAndCommit("");
+
+    expect(host.onMapChanged).not.toHaveBeenCalled();
+    expect(lastHistoryReport() ?? [false, false]).toEqual([false, false]);
+    editor.undo();
+    expect(texts()).toEqual([""]);
+  });
+
   it("still discards an empty new node when the map had nodes before", () => {
     openMap(TREE);
 

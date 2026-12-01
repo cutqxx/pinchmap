@@ -200,3 +200,37 @@ describe("isOpenableUrl", () => {
     expect(isOpenableUrl(url)).toBe(false);
   });
 });
+
+describe("linksOf wiki targets that look like a scheme", () => {
+  it.each([
+    "[[javascript:x]]",
+    "[[JavaScript:alert(1)]]",
+    "[[file:///etc/passwd]]",
+    "[[data:text/html,x]]",
+    "[[custom-scheme:payload|shown]]",
+    "[[x:y]]",
+  ])("drops %j", (text) => {
+    expect(linksOf(text)).toEqual([]);
+  });
+
+  it.each([
+    ["colon followed by a space", "[[Meeting: notes]]", [wiki("Meeting: notes")]],
+    ["colon with a heading", "[[Meeting: notes#Part 1]]", [wiki("Meeting: notes#Part 1")]],
+    ["no colon at all", "[[Meeting notes]]", [wiki("Meeting notes")]],
+    ["colon after a space-separated word", "[[Plan B: later]]", [wiki("Plan B: later")]],
+    ["colon in the alias only", "[[Note|a:b]]", [wiki("Note", "a:b")]],
+    ["colon after a path", "[[Folder/Note: part]]", [wiki("Folder/Note: part")]],
+  ])("keeps a note name with %s", (_name, text, expected) => {
+    expect(linksOf(text)).toEqual(expected);
+  });
+
+  it("keeps safe links around a refused one", () => {
+    expect(linksOf("[[A]] [[javascript:1]] [[B]]")).toEqual([wiki("A"), wiki("B")]);
+  });
+});
+
+describe("linksOf Markdown destinations with a space", () => {
+  it("does not count an unencoded space in the address as a link", () => {
+    expect(linksOf("[a](my file.md)")).toEqual([]);
+  });
+});

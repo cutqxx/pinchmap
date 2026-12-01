@@ -235,6 +235,22 @@ describe("beginTextEdit appending a line", () => {
     expect(onDraftChanged).toHaveBeenCalledExactlyOnceWith("Hello world\n![[x.png]]");
   });
 
+  it("adds no blank line when the draft already ends with a newline", () => {
+    const session = open("Hello\n");
+
+    session.appendLine("![[x.png]]");
+
+    expect(input().value).toBe("Hello\n![[x.png]]");
+  });
+
+  it("makes the line the whole text of a draft that is only whitespace", () => {
+    const session = open("\n \n");
+
+    session.appendLine("![[x.png]]");
+
+    expect(input().value).toBe("![[x.png]]");
+  });
+
   it("makes the line the whole text of an empty draft", () => {
     const session = open("");
 

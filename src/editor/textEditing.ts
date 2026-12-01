@@ -109,9 +109,10 @@ export class TextEditing {
    * undefined when no new node is open and the edit simply builds on the current map.
    */
   rebaseNewNodeOrigin(edit: (map: MindMap) => MindMap): MindMap | undefined {
-    const newNode = this.editing?.newNode;
-    if (this.editing === null || newNode === null || newNode === undefined) return undefined;
-    this.editing.newNode = { ...newNode, mapBeforeCreation: edit(newNode.mapBeforeCreation) };
+    const editing = this.editing;
+    const newNode = editing?.newNode;
+    if (!editing || !newNode) return undefined;
+    editing.newNode = { ...newNode, mapBeforeCreation: edit(newNode.mapBeforeCreation) };
     return newNode.mapBeforeCreation;
   }
 

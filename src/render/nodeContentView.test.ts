@@ -317,3 +317,25 @@ describe("NodeContentView rendered links", () => {
     expect(anchors.map((anchor) => anchor.tabIndex)).toEqual([-1, -1]);
   });
 });
+
+describe("NodeContentView inert content", () => {
+  it("makes the rendered content inert so no anchor in it can take focus", async () => {
+    const view = new NodeContentView({ render, onSettled });
+    view.show(textElement, "n1", "text");
+
+    await finishRender(0);
+
+    const content = textElement.querySelector(".pinchmap-node-content");
+    expect(content?.hasAttribute("inert")).toBe(true);
+  });
+
+  it("keeps an anchor that appears in the content later inside the inert container", async () => {
+    const view = new NodeContentView({ render, onSettled });
+    view.show(textElement, "n1", "![[Note]]");
+    await finishRender(0);
+
+    const lateAnchor = textElement.querySelector(".pinchmap-node-content")?.appendChild(document.createElement("a"));
+
+    expect(lateAnchor?.closest("[inert]")).not.toBeNull();
+  });
+});

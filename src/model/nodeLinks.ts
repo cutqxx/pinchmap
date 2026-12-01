@@ -12,6 +12,7 @@ export interface NodeEmbed {
 
 const ALLOWED_SCHEMES = ["http:", "https:", "mailto:", "obsidian:", "tel:"];
 const SCHEME_PATTERN = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+const WIKI_SCHEME_PATTERN = /^[a-zA-Z][a-zA-Z0-9+.-]*:(\/\/|\S)/;
 const FENCE_PATTERN = /^\s*(`{3,}(?!.*`)|~{3,})/;
 const BARE_URL_PATTERN = /^https?:\/\/[^\s<>]+/i;
 const TRAILING_PUNCTUATION = ".,;:!?";
@@ -114,6 +115,14 @@ function codeSpanAt(line: string, index: number): Token {
   return { end: runEnd };
 }
 
+/**
+ * A wiki target that starts like an address (`javascript:x`, `file:///x`) is refused like a Markdown
+ * destination with such a scheme. A colon followed by a space (`Meeting: notes`) stays a note name.
+ */
+function looksLikeForeignScheme(target: string): boolean {
+  return WIKI_SCHEME_PATTERN.test(target) && !isOpenableUrl(target);
+}
+
 /** `open` points at the first `[` of `[[`. */
 function wikiAt(line: string, open: number, isEmbed: boolean): Token | null {
   const close = line.indexOf("]]", open + 2);
@@ -124,7 +133,7 @@ function wikiAt(line: string, open: number, isEmbed: boolean): Token | null {
   const alias = pipe === -1 ? "" : inner.slice(pipe + 1).trim();
   const end = close + 2;
   if (isEmbed) return { end, embed: withAlias({ syntax: "wiki", target }, alias) };
-  if (target === "") return { end };
+  if (target === "" || looksLikeForeignScheme(target)) return { end };
   return { end, link: { kind: "wiki", target, label: alias === "" ? target : alias } };
 }
 

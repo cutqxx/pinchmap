@@ -53,6 +53,23 @@ describe("createAttachmentSaver", () => {
     expect(getAvailablePath).toHaveBeenCalledExactlyOnceWith(filename, "Maps/Project.md");
   });
 
+  it("replaces characters that are unsafe in file names with dashes", async () => {
+    await saver()({ name: 'a:b*c?d"e<f>g.png', extension: "png", data: DATA });
+
+    expect(getAvailablePath).toHaveBeenCalledExactlyOnceWith("a-b-c-d-e-f-g.png", "Maps/Project.md");
+  });
+
+  it.each([
+    ["", "png"],
+    [".png", "png"],
+    ["  ", "jpg"],
+    [".", "png"],
+  ])("falls back to the timestamp name when the own name %j has nothing but an extension", async (name, extension) => {
+    await saver()({ name, extension, data: DATA });
+
+    expect(getAvailablePath).toHaveBeenCalledExactlyOnceWith(`Pasted image 20261201090807.${extension}`, "Maps/Project.md");
+  });
+
   it("replaces characters that break wiki links in the own name with dashes", async () => {
     await saver()({ name: "a#b^c[d]e|f\\g/h.png", extension: "png", data: DATA });
 

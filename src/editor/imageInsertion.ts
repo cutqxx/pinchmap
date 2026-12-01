@@ -103,8 +103,8 @@ export class ImageInsertion {
   private async saveAll(images: readonly PastedImage[]): Promise<string[] | null> {
     const saveAttachment = this.deps.host.saveAttachment?.bind(this.deps.host);
     if (saveAttachment === undefined) return null;
-    return this.reportingFailure(async () => {
-      const links: string[] = [];
+    const links: string[] = [];
+    const saved = await this.reportingFailure(async () => {
       for (const image of images) {
         const extension = imageExtensionOf(image);
         if (extension === null) continue;
@@ -112,6 +112,8 @@ export class ImageInsertion {
       }
       return links;
     });
+    if (saved === null && links.length > 0) warnUnlinked(links);
+    return saved;
   }
 
   /** Runs the work; a failure is shown to the user with its reason and yields null. */

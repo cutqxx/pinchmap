@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { buildMindMap } from "../model";
+import { buildMindMap, getNode, withNodeText } from "../model";
 import type { MindMap } from "../model";
 import { NodeEdits } from "./nodeEdits";
 import { Selection } from "./selection";
@@ -201,5 +201,43 @@ describe("NodeEdits when the last nodes are deleted", () => {
     edits.deleteNode("a");
 
     expect(selection.ids).toEqual(["r1"]);
+  });
+});
+
+describe("NodeEdits.appendToNodeText", () => {
+  it("adds the line as a new last line of the node text", () => {
+    edits.appendToNodeText("a", "![[x.png]]");
+
+    expect(getNode(edits.getDisplayMap(), "a").text).toBe("A\n![[x.png]]");
+  });
+
+  it("makes the line the whole text of an empty node", () => {
+    edits.replaceDisplayMap(withNodeText(MAP, "a", ""));
+
+    edits.appendToNodeText("a", "![[x.png]]");
+
+    expect(getNode(edits.getDisplayMap(), "a").text).toBe("![[x.png]]");
+  });
+
+  it("keeps the appended text in canonical form", () => {
+    edits.appendToNodeText("a", "  ![[x.png]]  ");
+
+    expect(getNode(edits.getDisplayMap(), "a").text).toBe("A\n![[x.png]]");
+  });
+
+  it("is undone in one step and reports one change", () => {
+    edits.appendToNodeText("a", "![[one.png]]\n![[two.png]]");
+    expect(changes).toBe(1);
+
+    edits.undo();
+
+    expect(getNode(edits.getDisplayMap(), "a").text).toBe("A");
+  });
+
+  it("does nothing when the node no longer exists", () => {
+    edits.appendToNodeText("gone", "![[x.png]]");
+
+    expect(edits.getDisplayMap()).toBe(MAP);
+    expect(changes).toBe(0);
   });
 });

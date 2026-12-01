@@ -94,3 +94,12 @@ describe("t linkBubbleOpen", () => {
     expect([t("linkBubbleOpen", "en"), t("linkBubbleOpen", "ru")]).toEqual(["Open link", "Открыть ссылку"]);
   });
 });
+
+describe("t attachmentSaveFailed", () => {
+  it("returns the image save failure in both languages", () => {
+    expect([t("attachmentSaveFailed", "en"), t("attachmentSaveFailed", "ru")]).toEqual([
+      "Could not save the image",
+      "Не удалось сохранить картинку",
+    ]);
+  });
+});

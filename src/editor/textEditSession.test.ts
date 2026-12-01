@@ -201,3 +201,57 @@ describe("beginTextEdit", () => {
     expect(textarea.isConnected).toBe(false);
   });
 });
+
+describe("beginTextEdit inserting text at a range", () => {
+  it("replaces the range, puts the cursor after the inserted text and reports the draft", () => {
+    const session = open("Hello world");
+
+    session.insertAt("\n![[x.png]]\n", { start: 5, end: 6 });
+
+    expect(input().value).toBe("Hello\n![[x.png]]\nworld");
+    expect(input().selectionStart).toBe("Hello\n![[x.png]]\n".length);
+    expect(input().selectionEnd).toBe("Hello\n![[x.png]]\n".length);
+    expect(onDraftChanged).toHaveBeenCalledExactlyOnceWith("Hello\n![[x.png]]\nworld");
+  });
+
+  it("clamps a range beyond the current text to its end", () => {
+    const session = open("Hi");
+
+    session.insertAt("!", { start: 10, end: 12 });
+
+    expect(input().value).toBe("Hi!");
+  });
+});
+
+describe("beginTextEdit paste of images", () => {
+  function pasteEvent(files: { name: string; type: string }[], text = ""): Event {
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    const clipboard = {
+      files: files.map((file) => ({ ...file, arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)) })),
+      getData: () => text,
+    };
+    Object.defineProperty(event, "clipboardData", { value: clipboard });
+    return event;
+  }
+
+  it("hands pasted images and the selected range to the option instead of pasting", () => {
+    const onPasteImages = vi.fn();
+    beginTextEdit({ nodeElement, initialText: "Hello", onDraftChanged, onCommitted, onPasteImages });
+    input().setSelectionRange(1, 3);
+    const event = pasteEvent([{ name: "x.png", type: "image/png" }]);
+
+    input().dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(onPasteImages).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ name: "x.png" })], { start: 1, end: 3 });
+  });
+
+  it("leaves the paste to the browser without the option", () => {
+    open("Hello");
+    const event = pasteEvent([{ name: "x.png", type: "image/png" }]);
+
+    input().dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(false);
+  });
+});

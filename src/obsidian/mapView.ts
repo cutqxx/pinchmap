@@ -13,6 +13,7 @@ import { registerViewBranchHotkeys } from "./viewBranchHotkeys";
 import { createBranchClipboard, textClipboardOf } from "./branchClipboard";
 import { createNodeContentRenderer } from "./nodeContentRenderer";
 import { openNodeLink } from "./openNodeLink";
+import { createAttachmentSaver } from "./attachmentSaver";
 import { t } from "./i18n";
 
 export const MAP_VIEW_TYPE = "pinchmap-view";
@@ -51,6 +52,14 @@ export class MapView extends TextFileView {
     new Notice(message);
   };
 
+  private readonly saveAttachment = createAttachmentSaver({
+    getAvailablePath: (filename, sourcePath) => this.app.fileManager.getAvailablePathForAttachment(filename, sourcePath),
+    createBinary: (path, data) => this.app.vault.createBinary(path, data),
+    linkTextFor: (file, sourcePath) => this.app.fileManager.generateMarkdownLink(file, sourcePath),
+    sourcePath: () => this.file?.path ?? "",
+    now: () => new Date(),
+  });
+
   constructor(leaf: WorkspaceLeaf, longPressSeconds: number) {
     super(leaf);
     this.contentEl.classList.add("pinchmap-view");
@@ -76,6 +85,7 @@ export class MapView extends TextFileView {
       clipboard: createBranchClipboard(textClipboardOf(this.contentEl.ownerDocument.defaultView ?? window)),
       renderNodeContent: this.nodeContent.render,
       linkBubbleLabels: { open: t("linkBubbleOpen") },
+      attachmentSaveFailedLabel: t("attachmentSaveFailed"),
       labels: { addChild: t("addChild"), addSibling: t("addSibling"), collapse: t("collapse"), expand: t("expand") },
       host: {
         onMapChanged: () => this.autosave.schedule(),
@@ -84,6 +94,7 @@ export class MapView extends TextFileView {
         showMenu: showObsidianMenu,
         notify: this.notify,
         openLink: (link) => this.openLink(link),
+        saveAttachment: this.saveAttachment,
       },
     });
     this.redoAction = this.addHistoryAction("redo-2", t("redo"), () => this.editor.redo());

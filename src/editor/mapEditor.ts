@@ -34,10 +34,12 @@ import { NodeEdits } from "./nodeEdits";
 import { Selection } from "./selection";
 import { TextEditing } from "./textEditing";
 import type { TextEditFollowUp } from "./textEditSession";
+import { ImageInsertion } from "./imageInsertion";
+import type { AttachmentFile } from "./imageInsertion";
 import { ViewShortcuts } from "./viewShortcuts";
 import type { VisibleAreaSource } from "./visibleArea";
 
-export type { MenuHandle, MenuItem, BranchClipboard };
+export type { AttachmentFile, MenuHandle, MenuItem, BranchClipboard };
 
 export interface MapHost {
   onMapChanged(): void;
@@ -46,6 +48,8 @@ export interface MapHost {
   onTextEditEnded(): void;
   notify(message: string): void;
   openLink?(link: NodeLink): void;
+  /** Stores an image in the vault and resolves to its link text; without it, pasted images are left to the browser. */
+  saveAttachment?(file: AttachmentFile): Promise<string>;
 }
 
 export interface MapEditorOptions {
@@ -62,6 +66,7 @@ export interface MapEditorOptions {
   readonly clipboard?: BranchClipboard;
   readonly renderNodeContent?: RenderNodeContent;
   readonly linkBubbleLabels?: LinkBubbleLabels;
+  readonly attachmentSaveFailedLabel?: string;
 }
 
 const MILLISECONDS_PER_SECOND = 1000;
@@ -74,6 +79,7 @@ export class MapEditor {
   private readonly nodeEdits: NodeEdits;
   private readonly branchTransfer: BranchTransfer;
   private readonly textEditing: TextEditing;
+  private readonly imageInsertion: ImageInsertion;
   private readonly emptySpaceMenu: EmptySpaceMenu;
   private readonly nodeMenu: NodeMenu;
   private readonly nodeDrag: NodeDrag;
@@ -91,6 +97,8 @@ export class MapEditor {
   private isFramePending = false;
   private isDestroyed = false;
   private mapSession = 0;
+  /** Bumped on load, reload and close: async image insertions started before must not land afterwards. */
+  private mapEpoch = 0;
 
   constructor({
     container,
@@ -106,6 +114,7 @@ export class MapEditor {
     clipboard,
     renderNodeContent,
     linkBubbleLabels,
+    attachmentSaveFailedLabel,
   }: MapEditorOptions) {
     const view = container.ownerDocument.defaultView;
     this.host = host;
@@ -129,6 +138,7 @@ export class MapEditor {
       scheduleFrame: () => this.scheduleFrame(),
     });
     this.nodeEdits = this.createNodeEdits();
+    this.imageInsertion = this.createImageInsertion(attachmentSaveFailedLabel ?? "Could not save the image");
     this.textEditing = this.createTextEditing();
     this.branchTransfer = this.createBranchTransfer(clipboard ?? UNAVAILABLE_BRANCH_CLIPBOARD);
     this.emptySpaceMenu = this.createEmptySpaceMenu(
@@ -159,10 +169,12 @@ export class MapEditor {
 
   loadMap(map: MindMap): void {
     this.mapSession++;
+    this.mapEpoch++;
     this.showLoadedMap(map);
   }
 
   reloadMap(map: MindMap): void {
+    this.mapEpoch++;
     this.showLoadedMap(clearPositionsOfReparentedNodes(this.nodeEdits.getDisplayMap(), map));
   }
 
@@ -251,6 +263,7 @@ export class MapEditor {
   destroy(): void {
     this.commitPendingEdit();
     this.isDestroyed = true;
+    this.mapEpoch++;
     this.recognizer.dispose();
     this.camera.destroy();
     this.resizeObserver.disconnect();
@@ -285,7 +298,27 @@ export class MapEditor {
       scheduleFrame: () => this.scheduleFrame(),
       onTextEditEnded: () => this.host.onTextEditEnded(),
       followUp: (followUp, nodeId) => this.followUpTextEdit(followUp, nodeId),
+      onPasteImages:
+        this.host.saveAttachment === undefined
+          ? undefined
+          : (nodeId, images, at) => void this.imageInsertion.insertPasted(nodeId, images, at),
     });
+  }
+
+  private createImageInsertion(saveFailedLabel: string): ImageInsertion {
+    return new ImageInsertion({
+      host: this.host,
+      mapEpoch: () => this.getMapEpoch(),
+      getMap: () => this.nodeEdits.getDisplayMap(),
+      isEditing: (nodeId) => this.textEditing.currentDraft()?.nodeId === nodeId,
+      insertIntoDraft: (nodeId, text, at) => this.textEditing.insertIntoDraft(nodeId, text, at),
+      appendToNodeText: (nodeId, line) => this.nodeEdits.appendToNodeText(nodeId, line),
+      labels: { saveFailed: saveFailedLabel },
+    });
+  }
+
+  private getMapEpoch(): number {
+    return this.mapEpoch;
   }
 
   private followUpTextEdit(followUp: TextEditFollowUp, nodeId: NodeId): void {

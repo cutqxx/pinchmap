@@ -1,8 +1,8 @@
 import type { BranchEditResult } from "../commands";
-import { History, addChild, addSibling, deleteBranch, duplicateBranch, pasteBranch, resetMapLayout, resetNodeLayout, setNodeColor, toggleNodeCollapsed } from "../commands";
+import { History, addChild, addSibling, deleteBranch, duplicateBranch, pasteBranch, resetMapLayout, resetNodeLayout, setNodeColor, setNodeText, toggleNodeCollapsed } from "../commands";
 import { chooseSideForNewBranch, positionBelowRootTree } from "../layout";
 import type { LayoutResult, Size } from "../layout";
-import { EMPTY_MIND_MAP, generateNodeId, getNode, isOnlyBlankRoot, readRootPosition, visibleStandIn, withSidesResolved } from "../model";
+import { EMPTY_MIND_MAP, canonicalNodeText, generateNodeId, getNode, isOnlyBlankRoot, readRootPosition, visibleStandIn, withSidesResolved } from "../model";
 import type { BranchDraft, MindMap, NodeColor, NodeId, RootPosition, Side } from "../model";
 import { selectionAfterDelete, topmostNodeIds } from "./selection";
 import type { Selection } from "./selection";
@@ -146,6 +146,17 @@ export class NodeEdits {
   setColorOf(nodeId: NodeId, color: NodeColor | undefined): void {
     if (!this.hasNode(nodeId)) return;
     this.applyEdit((map) => setNodeColor(map, { nodeId, color }));
+    this.deps.scheduleFrame();
+  }
+
+  /** Adds the line below the node text as one undo step; nothing happens when the node is gone. */
+  appendToNodeText(nodeId: NodeId, line: string): void {
+    if (!this.hasNode(nodeId)) return;
+    this.applyEdit((map) => {
+      const oldText = getNode(map, nodeId).text;
+      const text = canonicalNodeText(oldText === "" ? line : `${oldText}\n${line}`);
+      return setNodeText(map, { nodeId, text });
+    });
     this.deps.scheduleFrame();
   }
 

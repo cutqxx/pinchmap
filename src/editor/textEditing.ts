@@ -1,6 +1,8 @@
 import { setNodeText } from "../commands";
 import { getNode, isEmptyNodeText } from "../model";
 import type { MindMap, NodeId } from "../model";
+import { asOwnLines } from "./imagePaste";
+import type { PastedImage, TextRange } from "./imagePaste";
 import type { Selection } from "./selection";
 import { beginTextEdit } from "./textEditSession";
 import type { TextEditEnd, TextEditFollowUp, TextEditSession } from "./textEditSession";
@@ -34,6 +36,8 @@ export interface TextEditingDeps {
   onTextEditEnded(): void;
   /** Creates the node asked for by Enter or Tab, next to or under the edited node. */
   followUp(followUp: TextEditFollowUp, nodeId: NodeId): void;
+  /** When given, images pasted into the input are handed here instead of being pasted. */
+  readonly onPasteImages?: (nodeId: NodeId, images: PastedImage[], at: TextRange) => void;
 }
 
 /**
@@ -76,10 +80,22 @@ export class TextEditing {
     this.editing = null;
   }
 
+  /**
+   * Puts the text on its own lines into the open input of the node, as if typed there.
+   * False when that node's input is not open (any more), so the caller can fall back.
+   */
+  insertIntoDraft(nodeId: NodeId, text: string, at: TextRange): boolean {
+    const editing = this.editing;
+    if (editing === null || editing.nodeId !== nodeId) return false;
+    editing.session.insertAt(asOwnLines(text, editing.draftText, at), at);
+    return true;
+  }
+
   beginEditing(nodeId: NodeId, newNode: NewNodeOrigin | null): void {
     const nodeElement = this.deps.getNodeElement(nodeId);
     if (nodeElement === undefined) return;
     const text = getNode(this.deps.getDisplayMap(), nodeId).text;
+    const { onPasteImages } = this.deps;
     this.editing = {
       nodeId,
       draftText: text,
@@ -89,6 +105,7 @@ export class TextEditing {
         initialText: text,
         onDraftChanged: (draft) => this.updateDraft(draft),
         onCommitted: (finalText, end) => this.finishEditing(nodeId, finalText, end),
+        onPasteImages: onPasteImages && ((images, at) => onPasteImages(nodeId, images, at)),
       }),
     };
     this.deps.scheduleFrame();

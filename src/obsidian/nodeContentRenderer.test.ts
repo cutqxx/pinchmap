@@ -77,6 +77,14 @@ describe("createNodeContentRenderer", () => {
     expect(path).toBe("Maps/First.md");
   });
 
+  it("hands non-image embeds to Obsidian as links and keeps image embeds", async () => {
+    const renderer = createRenderer();
+
+    await renderer.render(element(), "![[Note]] ![[pic.png]]", "n1");
+
+    expect(mocks.render.mock.calls[0]?.[1]).toBe("[[Note]] ![[pic.png]]");
+  });
+
   it("keeps one loaded component per key as a child of the owner", async () => {
     const renderer = createRenderer();
 

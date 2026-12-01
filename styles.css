@@ -79,6 +79,26 @@
   margin-bottom: 0;
 }
 
+.pinchmap-node-content img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 200px;
+  pointer-events: none;
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+.pinchmap-node-content .internal-embed {
+  max-width: 100%;
+}
+
+.pinchmap-image-missing {
+  color: var(--text-muted);
+}
+
 .pinchmap-node-content p {
   margin-block: 0;
 }

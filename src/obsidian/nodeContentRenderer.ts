@@ -1,6 +1,7 @@
 import { Component, MarkdownRenderer } from "obsidian";
 import type { App } from "obsidian";
 import type { RenderNodeContent } from "../render";
+import { nonImageEmbedsAsLinks } from "./embedsAsLinks";
 
 export interface NodeContentRendererDeps {
   readonly app: App;
@@ -28,7 +29,7 @@ export function createNodeContentRenderer({ app, owner, sourcePath }: NodeConten
     release(key);
     const component = owner.addChild(new Component());
     components.set(key, component);
-    await MarkdownRenderer.render(app, text, el, sourcePath(), component);
+    await MarkdownRenderer.render(app, nonImageEmbedsAsLinks(text), el, sourcePath(), component);
   };
 
   const dispose = (): void => {

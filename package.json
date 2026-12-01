@@ -1,6 +1,6 @@
 {
 	"name": "pinchmap",
-	"version": "0.2.1",
+	"version": "0.2.2",
 	"description": "Mind maps for Obsidian, touch and mouse first-class",
 	"main": "main.js",
 	"private": true,

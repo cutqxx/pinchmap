@@ -35,6 +35,7 @@ const ADD_BUTTON_KINDS = ["add-child", "add-sibling"] as const;
 
 const NODE_TEXT_CLASS = "pinchmap-node-text";
 const LINK_ICON_CLASS = "pinchmap-link-icon";
+const MISSING_IMAGE_CLASS = "pinchmap-image-missing";
 
 const COLOR_ATTRIBUTE = "data-pinchmap-color";
 
@@ -290,7 +291,21 @@ export class MapRenderer {
     textElement.addEventListener("click", keepClickInsideNode);
     textElement.addEventListener("auxclick", keepClickInsideNode);
     textElement.addEventListener("load", () => this.contentView.imageSettled(id), true);
+    textElement.addEventListener("error", (event) => this.replaceBrokenImage(event, id), true);
+    textElement.addEventListener("dragstart", (event) => event.preventDefault());
     return textElement;
+  }
+
+  /** `error` does not bubble, so it is caught in the capture phase; a broken image becomes its file name. */
+  private replaceBrokenImage(event: Event, id: NodeId): void {
+    const image = event.target;
+    if (!(image instanceof HTMLImageElement)) return;
+    const name = image.closest(".internal-embed")?.getAttribute("src") ?? image.getAttribute("alt") ?? "";
+    const missing = image.ownerDocument.createElement("span");
+    missing.className = MISSING_IMAGE_CLASS;
+    missing.textContent = name;
+    image.replaceWith(missing);
+    this.contentView.imageSettled(id);
   }
 
   private ensureEdgeElement(node: MapNode): void {
